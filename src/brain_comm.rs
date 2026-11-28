@@ -1,7 +1,9 @@
 mod communication;
+mod ota;
 mod protocol;
 
 pub use communication::{BrainCommLinks, BrainCommTask, handle};
+pub use ota::Ota;
 pub use protocol::{
     BATTERY_LOW_FLAG, FRAME_LEN, Frame, MAGIC, ODOMETRY_NOT_READY_FLAG, OtaRequest, RESTARTED_FLAG,
     Request, Status, crc8, decode, encode_ota_reply, encode_reply,
