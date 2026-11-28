@@ -75,7 +75,7 @@ impl Ota {
                 let Some((position, size)) = self.transfer else {
                     return Ok(Status::BadArgument);
                 };
-                if offset != position {
+                if offset != position || position == size {
                     return Ok(Status::Ack);
                 }
                 let mut updater = OtaUpdater::new(&mut self.flash, &mut buffer)?;

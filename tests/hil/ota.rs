@@ -34,16 +34,16 @@ mod tests {
         FlashStorage::new(unsafe { FLASH::steal() }).multicore_auto_park()
     }
 
-    fn chunk(offset: u32) -> [u8; 8] {
-        core::array::from_fn(|i| ((offset as usize + i) % 251) as u8)
+    fn chunk(offset: u32, mask: u8) -> [u8; 8] {
+        core::array::from_fn(|i| ((offset as usize + i) % 251) as u8 ^ mask)
     }
 
     fn begin(ota: &mut Ota, size: u32) -> Status {
         ota.handle(OtaRequest::Begin { size }, &MOTION.sender())
     }
 
-    fn data(ota: &mut Ota, offset: u32) -> Status {
-        let bytes = chunk(offset);
+    fn data(ota: &mut Ota, offset: u32, mask: u8) -> Status {
+        let bytes = chunk(offset, mask);
         ota.handle(OtaRequest::Data { offset, bytes }, &MOTION.sender())
     }
 
@@ -122,13 +122,13 @@ mod tests {
     fn data_out_of_order_is_ignored(flash: FLASH<'static>) {
         let mut check = check_flash();
         let mut ota = ota(flash);
-        assert_eq!(data(&mut ota, 0), Status::BadArgument);
+        assert_eq!(data(&mut ota, 0, 0), Status::BadArgument);
         assert_eq!(begin(&mut ota, 64), Status::Ack);
-        assert_eq!(data(&mut ota, 8), Status::Ack);
+        assert_eq!(data(&mut ota, 8, 0), Status::Ack);
         assert_eq!(ota.progress(), Some((0, 64)));
-        assert_eq!(data(&mut ota, 0), Status::Ack);
+        assert_eq!(data(&mut ota, 0, 0), Status::Ack);
         assert_eq!(ota.progress(), Some((8, 64)));
-        assert_eq!(data(&mut ota, 0), Status::Ack);
+        assert_eq!(data(&mut ota, 0, 0), Status::Ack);
         assert_eq!(ota.progress(), Some((8, 64)));
         reset_otadata(&mut check);
     }
@@ -138,20 +138,26 @@ mod tests {
         let mut check = check_flash();
         let mut ota = ota(flash);
         let size = 4096;
-        let image_crc = (0..size)
-            .step_by(8)
-            .fold(0, |sum, offset| crc32_le(sum, &chunk(offset)));
-        assert_eq!(begin(&mut ota, size), Status::Ack);
-        for offset in (0..size - 8).step_by(8) {
-            assert_eq!(data(&mut ota, offset), Status::Ack);
+        // Each pass writes the other's bit pattern, so reading it back only matches if DATA erased first
+        for mask in [0xFF, 0x00] {
+            let image_crc = (0..size)
+                .step_by(8)
+                .fold(0, |sum, offset| crc32_le(sum, &chunk(offset, mask)));
+            assert_eq!(begin(&mut ota, size), Status::Ack);
+            for offset in (0..size - 8).step_by(8) {
+                assert_eq!(data(&mut ota, offset, mask), Status::Ack);
+            }
+            assert_eq!(end(&mut ota, image_crc), Status::BadArgument);
+            assert_eq!(data(&mut ota, size - 8, mask), Status::Ack);
+            // A stray chunk past the end is ignored
+            assert_eq!(data(&mut ota, size, mask), Status::Ack);
+            assert_eq!(ota.progress(), Some((size, size)));
+            assert_eq!(end(&mut ota, image_crc ^ 1), Status::BadArgument);
+            // Only the first pass's END has been accepted before
+            assert_eq!(ota.reset_pending(), mask == 0x00);
+            assert_eq!(end(&mut ota, image_crc), Status::Ack);
+            assert!(ota.reset_pending());
         }
-        assert_eq!(end(&mut ota, image_crc), Status::BadArgument);
-        assert_eq!(data(&mut ota, size - 8), Status::Ack);
-        assert_eq!(ota.progress(), Some((size, size)));
-        assert_eq!(end(&mut ota, image_crc ^ 1), Status::BadArgument);
-        assert!(!ota.reset_pending());
-        assert_eq!(end(&mut ota, image_crc), Status::Ack);
-        assert!(ota.reset_pending());
         let selected = selected(&mut check);
         reset_otadata(&mut check);
         assert_eq!(selected, (AppPartitionSubType::Ota1, OtaImageState::New));
