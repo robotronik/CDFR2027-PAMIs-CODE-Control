@@ -99,6 +99,7 @@ pub fn handle(frame: &Frame, links: &BrainCommLinks) -> Status {
         Request::Nop => true,
         Request::Motion(command) => links.motion.try_send(command).is_ok(),
         Request::Servo(command) => links.servo.try_send(command).is_ok(),
+        Request::Ota(_) => return Status::UnknownOpcode,
     };
     if !sent {
         warn!("BrainComm: inbox full, dropping {:?}", request);

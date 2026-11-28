@@ -1,5 +1,5 @@
 [target.xtensa-esp32s3-none-elf]
-runner = "espflash flash --monitor --chip esp32s3"
+runner = "espflash flash --monitor --chip esp32s3 --partition-table partitions.csv"
 # Per target, not under [build], so the host simulator in sim/ doesn't inherit them
 rustflags = [
   "-C", "link-arg=-nostartfiles",
@@ -12,7 +12,7 @@ rustflags = [
 hil = [
   "test",
   "--config",
-  "target.xtensa-esp32s3-none-elf.runner='probe-rs run --chip=esp32s3 --preverify --always-print-stacktrace --no-location'",
+  "target.xtensa-esp32s3-none-elf.runner='probe-rs run --chip=esp32s3 --idf-partition-table partitions.csv --preverify --always-print-stacktrace --no-location'",
 ]
 
 [env]

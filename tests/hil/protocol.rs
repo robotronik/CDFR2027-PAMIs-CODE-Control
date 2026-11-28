@@ -12,7 +12,8 @@ mod tests {
     use embassy_sync::watch::Watch;
     use pami_control::brain_comm::{
         BATTERY_LOW_FLAG, BrainCommLinks, FRAME_LEN, Frame, MAGIC, ODOMETRY_NOT_READY_FLAG,
-        RESTARTED_FLAG, Request, Status, crc8, decode, encode_reply, handle,
+        OtaRequest, RESTARTED_FLAG, Request, Status, crc8, decode, encode_ota_reply, encode_reply,
+        handle,
     };
     use pami_control::motor_control::{
         MotionCommand, MotionCommandChannel, RobotPos, RobotPosWatch,
@@ -228,5 +229,46 @@ mod tests {
         let links = links();
         assert_eq!(handle(&frame(0x01, 8, &[]), &links), Status::QueueFull);
         assert_eq!(handle(&frame(0x03, 9, &[0, 90]), &links), Status::Ack);
+    }
+
+    #[test]
+    fn decode_ota_opcodes() {
+        assert_eq!(
+            decode(&frame(0x04, 1, &1024u32.to_le_bytes())),
+            Ok(Request::Ota(OtaRequest::Begin { size: 1024 }))
+        );
+        let mut d = [0u8; 12];
+        d[..4].copy_from_slice(&16u32.to_le_bytes());
+        d[4..12].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(
+            decode(&frame(0x05, 1, &d)),
+            Ok(Request::Ota(OtaRequest::Data {
+                offset: 16,
+                bytes: [1, 2, 3, 4, 5, 6, 7, 8]
+            }))
+        );
+        assert_eq!(
+            decode(&frame(0x06, 0xE0, &0xCBF4_3926u32.to_le_bytes())),
+            Ok(Request::Ota(OtaRequest::End { crc: 0xCBF4_3926 }))
+        );
+        let mut c = [0u8; 8];
+        c[..4].copy_from_slice(&7u32.to_le_bytes());
+        c[4..].copy_from_slice(&64u32.to_le_bytes());
+        assert_eq!(
+            decode(&frame(0x07, 0xC0, &c)),
+            Ok(Request::Ota(OtaRequest::Confirm { crc: 7, size: 64 }))
+        );
+        assert_eq!(decode(&frame(0x08, 1, &[])), Err(Status::UnknownOpcode));
+    }
+
+    #[test]
+    fn ota_reply_layout() {
+        let f = encode_ota_reply(Status::Ack, RESTARTED_FLAG, 0xE0, 136, 140_000);
+        assert_eq!(f[1], RESTARTED_FLAG);
+        assert_eq!(f[2], 0xE0);
+        assert_eq!(&f[3..7], &136u32.to_le_bytes());
+        assert_eq!(&f[7..11], &140_000u32.to_le_bytes());
+        assert_eq!(&f[11..15], &[0; 4]);
+        assert_eq!(f[15], crc8(&f[..15]));
     }
 }
