@@ -132,3 +132,33 @@ fn crc32(region: &mut FlashRegion<'_, 'static>, size: u32) -> Result<u32, Error>
     }
     Ok(crc)
 }
+
+// First thing at boot. A New image gets one trial boot; booting again before CONFIRM rolls back.
+// Returns true when it rolled back and the caller must reset.
+pub fn trial_boot(flash: &mut FlashStorage<'static>) -> bool {
+    try_trial_boot(flash).unwrap_or_else(|err| {
+        warn!("Ota: trial boot check failed: {:?}", err);
+        false
+    })
+}
+
+fn try_trial_boot(flash: &mut FlashStorage<'static>) -> Result<bool, Error> {
+    let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
+    let mut updater = OtaUpdater::new(flash, &mut buffer)?;
+    // Blank otadata (USB flash): nothing to check, and the slot maths would underflow
+    if updater.selected_partition()? == AppPartitionSubType::Factory {
+        return Ok(false);
+    }
+    match updater.current_ota_state()? {
+        OtaImageState::New => updater.set_current_ota_state(OtaImageState::PendingVerify)?,
+        OtaImageState::PendingVerify => {
+            warn!("Ota: trial image was never confirmed, rolling back");
+            updater.set_current_ota_state(OtaImageState::Invalid)?;
+            updater.activate_next_partition()?;
+            updater.set_current_ota_state(OtaImageState::Valid)?;
+            return Ok(true);
+        }
+        _ => {}
+    }
+    Ok(false)
+}

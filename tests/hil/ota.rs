@@ -1,5 +1,5 @@
-// OTA flash writer tests, run on the board with `cargo hil`. They write ota_1 and otadata,
-// then reset otadata so the board keeps booting ota_0.
+// OTA flash writer and trial boot tests, run on the board with `cargo hil`. They write ota_1 and
+// otadata, then reset otadata so the board keeps booting ota_0.
 
 #![no_std]
 #![no_main]
@@ -10,6 +10,7 @@ esp_bootloader_esp_idf::esp_app_desc!();
 #[embedded_test::tests(executor = esp_rtos::embassy::Executor::new())]
 mod tests {
     use embassy_sync::channel::Channel;
+    use embassy_sync::watch::Watch;
     use esp_bootloader_esp_idf::ota::OtaImageState;
     use esp_bootloader_esp_idf::ota_updater::OtaUpdater;
     use esp_bootloader_esp_idf::partitions::{
@@ -18,11 +19,37 @@ mod tests {
     use esp_hal::peripherals::FLASH;
     use esp_hal::rom::crc::crc32_le;
     use esp_storage::FlashStorage;
-    use pami_control::brain_comm::{Ota, OtaRequest, Status};
-    use pami_control::motor_control::{MotionCommand, MotionCommandChannel};
+    use pami_control::brain_comm::{
+        BrainCommLinks, FRAME_LEN, Frame, MAGIC, Ota, OtaRequest, Status, crc8, handle, trial_boot,
+    };
+    use pami_control::motor_control::{MotionCommand, MotionCommandChannel, RobotPosWatch};
+    use pami_control::servo_control::ServoCommandChannel;
+    use pami_control::utility::BatteryLowWatch;
 
-    // The board resets between tests, so every test gets a fresh inbox
+    // The board resets between tests, so every test gets fresh inboxes
     static MOTION: MotionCommandChannel = Channel::new();
+    static SERVO: ServoCommandChannel = Channel::new();
+    static POS: RobotPosWatch = Watch::new();
+    static BATTERY_LOW: BatteryLowWatch = Watch::new();
+
+    fn links() -> BrainCommLinks {
+        BrainCommLinks {
+            motion: MOTION.sender(),
+            servo: SERVO.sender(),
+            robot_pos: POS.receiver().unwrap(),
+            battery_low: BATTERY_LOW.receiver().unwrap(),
+        }
+    }
+
+    fn frame(opcode: u8, data: &[u8]) -> Frame {
+        let mut f = [0u8; FRAME_LEN];
+        f[0] = MAGIC;
+        f[1] = opcode;
+        f[2] = 1;
+        f[3..3 + data.len()].copy_from_slice(data);
+        f[15] = crc8(&f[..15]);
+        f
+    }
 
     fn ota(flash: FLASH<'static>) -> Ota {
         Ota::new(FlashStorage::new(flash).multicore_auto_park())
@@ -200,5 +227,78 @@ mod tests {
         assert_eq!(new, Status::BadArgument);
         assert_eq!(pending, Status::Ack);
         assert_eq!(after_pending, OtaImageState::Valid);
+    }
+
+    // Nop, Stop, TargetPos and SetServo each cancel a transfer, so a rebooted Brain gets pose replies
+    #[test]
+    fn non_ota_request_cancels_transfer(flash: FLASH<'static>) {
+        let mut check = check_flash();
+        let mut ota = ota(flash);
+        let links = links();
+        let requests: [(u8, &[u8]); 4] =
+            [(0x00, &[]), (0x01, &[]), (0x02, &[0; 12]), (0x03, &[0, 90])];
+        let mut statuses = [Status::BadMagic; 4];
+        let mut progress = [Some((0, 0)); 4];
+        for (i, (opcode, data)) in requests.into_iter().enumerate() {
+            assert_eq!(
+                handle(&frame(0x04, &64u32.to_le_bytes()), &links, &mut ota),
+                Status::Ack
+            );
+            statuses[i] = handle(&frame(opcode, data), &links, &mut ota);
+            progress[i] = ota.progress();
+            MOTION.clear();
+        }
+        reset_otadata(&mut check);
+        assert_eq!(statuses, [Status::Ack; 4]);
+        assert_eq!(progress, [None; 4]);
+    }
+
+    #[test]
+    fn trial_boot_new_becomes_pending_verify(flash: FLASH<'static>) {
+        let mut flash = FlashStorage::new(flash).multicore_auto_park();
+        select_ota_0(&mut flash, OtaImageState::New);
+        let rolled_back = trial_boot(&mut flash);
+        let after = selected(&mut flash);
+        reset_otadata(&mut flash);
+        assert!(!rolled_back);
+        assert_eq!(
+            after,
+            (AppPartitionSubType::Ota0, OtaImageState::PendingVerify)
+        );
+    }
+
+    #[test]
+    fn trial_boot_pending_verify_rolls_back(flash: FLASH<'static>) {
+        let mut flash = FlashStorage::new(flash).multicore_auto_park();
+        select_ota_0(&mut flash, OtaImageState::PendingVerify);
+        let rolled_back = trial_boot(&mut flash);
+        let after = selected(&mut flash);
+        // Selecting ota_0 again reuses its otadata entry, which keeps its state
+        let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
+        OtaUpdater::new(&mut flash, &mut buffer)
+            .unwrap()
+            .ota_data()
+            .unwrap()
+            .set_current_app_partition(AppPartitionSubType::Ota0)
+            .unwrap();
+        let ota_0 = selected(&mut flash);
+        reset_otadata(&mut flash);
+        assert!(rolled_back);
+        assert_eq!(after, (AppPartitionSubType::Ota1, OtaImageState::Valid));
+        assert_eq!(ota_0, (AppPartitionSubType::Ota0, OtaImageState::Invalid));
+    }
+
+    #[test]
+    fn trial_boot_blank_does_nothing(flash: FLASH<'static>) {
+        let mut flash = FlashStorage::new(flash).multicore_auto_park();
+        reset_otadata(&mut flash);
+        let rolled_back = trial_boot(&mut flash);
+        let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
+        let after = OtaUpdater::new(&mut flash, &mut buffer)
+            .unwrap()
+            .selected_partition()
+            .unwrap();
+        assert!(!rolled_back);
+        assert_eq!(after, AppPartitionSubType::Factory);
     }
 }

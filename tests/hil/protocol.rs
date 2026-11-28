@@ -10,8 +10,10 @@ esp_bootloader_esp_idf::esp_app_desc!();
 mod tests {
     use embassy_sync::channel::Channel;
     use embassy_sync::watch::Watch;
+    use esp_hal::peripherals::FLASH;
+    use esp_storage::FlashStorage;
     use pami_control::brain_comm::{
-        BATTERY_LOW_FLAG, BrainCommLinks, FRAME_LEN, Frame, MAGIC, ODOMETRY_NOT_READY_FLAG,
+        BATTERY_LOW_FLAG, BrainCommLinks, FRAME_LEN, Frame, MAGIC, ODOMETRY_NOT_READY_FLAG, Ota,
         OtaRequest, RESTARTED_FLAG, Request, Status, crc8, decode, encode_ota_reply, encode_reply,
         handle,
     };
@@ -36,6 +38,10 @@ mod tests {
         }
     }
 
+    fn ota(flash: FLASH<'static>) -> Ota {
+        Ota::new(FlashStorage::new(flash).multicore_auto_park())
+    }
+
     fn f32s(values: [f32; 3]) -> [u8; 12] {
         let mut d = [0u8; 12];
         for (i, v) in values.iter().enumerate() {
@@ -55,11 +61,12 @@ mod tests {
     }
 
     #[init]
-    fn init() {
+    fn init() -> FLASH<'static> {
         rtt_target::rtt_init_log!();
         let peripherals = esp_hal::init(esp_hal::Config::default());
         let timg0 = esp_hal::timer::timg::TimerGroup::new(peripherals.TIMG0);
         esp_rtos::start(timg0.timer0, peripherals.FROM_CPU_INTR0);
+        peripherals.FLASH
     }
 
     // CRC-8/SMBUS standard check value: "123456789" gives 0xF4
@@ -173,19 +180,24 @@ mod tests {
     }
 
     #[test]
-    fn handle_nop_queues_nothing() {
-        assert_eq!(handle(&frame(0x00, 3, &[]), &links()), Status::Ack);
+    fn handle_nop_queues_nothing(flash: FLASH<'static>) {
+        let mut ota = ota(flash);
+        assert_eq!(
+            handle(&frame(0x00, 3, &[]), &links(), &mut ota),
+            Status::Ack
+        );
         assert!(MOTION.is_empty() && SERVO.is_empty());
     }
 
     #[test]
-    fn handle_routes_motion_commands() {
+    fn handle_routes_motion_commands(flash: FLASH<'static>) {
+        let mut ota = ota(flash);
         let links = links();
-        assert_eq!(handle(&frame(0x01, 4, &[]), &links), Status::Ack);
+        assert_eq!(handle(&frame(0x01, 4, &[]), &links, &mut ota), Status::Ack);
         assert_eq!(MOTION.try_receive(), Ok(MotionCommand::Stop));
 
         assert_eq!(
-            handle(&frame(0x02, 5, &f32s([10.0, -20.0, 0.5])), &links),
+            handle(&frame(0x02, 5, &f32s([10.0, -20.0, 0.5])), &links, &mut ota),
             Status::Ack
         );
         assert_eq!(
@@ -200,8 +212,12 @@ mod tests {
     }
 
     #[test]
-    fn handle_routes_servo_commands() {
-        assert_eq!(handle(&frame(0x03, 6, &[2, 45]), &links()), Status::Ack);
+    fn handle_routes_servo_commands(flash: FLASH<'static>) {
+        let mut ota = ota(flash);
+        assert_eq!(
+            handle(&frame(0x03, 6, &[2, 45]), &links(), &mut ota),
+            Status::Ack
+        );
         assert_eq!(
             SERVO.try_receive(),
             Ok(ServoCommand::SetAngle {
@@ -213,22 +229,30 @@ mod tests {
     }
 
     #[test]
-    fn handle_drops_invalid_requests() {
+    fn handle_drops_invalid_requests(flash: FLASH<'static>) {
+        let mut ota = ota(flash);
         let mut f = frame(0x01, 7, &[]);
         f[15] ^= 0xFF;
-        assert_eq!(handle(&f, &links()), Status::BadCrc);
+        assert_eq!(handle(&f, &links(), &mut ota), Status::BadCrc);
         assert!(MOTION.is_empty());
     }
 
     // A full motion inbox gives QueueFull, servo commands still go through
     #[test]
-    fn handle_reports_full_inbox() {
+    fn handle_reports_full_inbox(flash: FLASH<'static>) {
+        let mut ota = ota(flash);
         while !MOTION.is_full() {
             MOTION.try_send(MotionCommand::Stop).unwrap();
         }
         let links = links();
-        assert_eq!(handle(&frame(0x01, 8, &[]), &links), Status::QueueFull);
-        assert_eq!(handle(&frame(0x03, 9, &[0, 90]), &links), Status::Ack);
+        assert_eq!(
+            handle(&frame(0x01, 8, &[]), &links, &mut ota),
+            Status::QueueFull
+        );
+        assert_eq!(
+            handle(&frame(0x03, 9, &[0, 90]), &links, &mut ota),
+            Status::Ack
+        );
     }
 
     #[test]

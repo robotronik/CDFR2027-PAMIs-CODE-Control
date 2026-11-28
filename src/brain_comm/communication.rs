@@ -1,6 +1,7 @@
+use super::ota::Ota;
 use super::protocol::{
     BATTERY_LOW_FLAG, FRAME_LEN, Frame, ODOMETRY_NOT_READY_FLAG, RESTARTED_FLAG, Request, Status,
-    decode, encode_reply,
+    decode, encode_ota_reply, encode_reply,
 };
 use crate::board::{Board, SpiPins};
 use crate::motor_control::{MotionCommand, MotionCommandSender, RobotPosReceiver};
@@ -15,6 +16,7 @@ use esp_hal::peripherals::{DMA_CH0, SPI2};
 use esp_hal::spi::Mode;
 use esp_hal::spi::slave::Spi;
 use esp_hal::spi::slave::dma::SpiDma;
+use esp_hal::system::software_reset;
 use esp_hal::{dma_rx_buffer, dma_tx_buffer};
 use log::{debug, warn};
 
@@ -86,7 +88,7 @@ async fn exchange(
     )
 }
 
-pub fn handle(frame: &Frame, links: &BrainCommLinks) -> Status {
+pub fn handle(frame: &Frame, links: &BrainCommLinks, ota: &mut Ota) -> Status {
     let request = match decode(frame) {
         Ok(request) => request,
         Err(err) => {
@@ -96,11 +98,13 @@ pub fn handle(frame: &Frame, links: &BrainCommLinks) -> Status {
     };
     debug!("BrainComm: seq {} {:?}", frame[2], request);
     let sent = match request {
+        Request::Ota(request) => return ota.handle(request, &links.motion),
         Request::Nop => true,
         Request::Motion(command) => links.motion.try_send(command).is_ok(),
         Request::Servo(command) => links.servo.try_send(command).is_ok(),
-        Request::Ota(_) => return Status::UnknownOpcode,
     };
+    // A Brain that rebooted mid-push gets pose replies again
+    ota.cancel();
     if !sent {
         warn!("BrainComm: inbox full, dropping {:?}", request);
         return Status::QueueFull;
@@ -114,6 +118,7 @@ async fn run_brain_comm(
     spi2: SPI2<'static>,
     dma_channel: DMA_CH0<'static>,
     mut links: BrainCommLinks,
+    mut ota: Ota,
 ) {
     // Pull-up keeps CS high when no Brain is connected, otherwise the floating line clocks in noise
     let cs = Input::new(spi.cs, InputConfig::default().with_pull(Pull::Up));
@@ -148,10 +153,17 @@ async fn run_brain_comm(
         if restarted {
             flags |= RESTARTED_FLAG;
         }
-        let reply = encode_reply(status, flags, seq, &pos.unwrap_or_default());
+        let reply = match ota.progress() {
+            Some((position, size)) => encode_ota_reply(status, flags, seq, position, size),
+            None => encode_reply(status, flags, seq, &pos.unwrap_or_default()),
+        };
         let (next_link, request) = exchange(link, &reply, &links.motion, last_valid).await;
         link = next_link;
-        status = handle(&request, &links);
+        // That exchange delivered END's Ack: boot the new image
+        if ota.reset_pending() {
+            software_reset();
+        }
+        status = handle(&request, &links, &mut ota);
         seq = request[2];
         let valid = !matches!(status, Status::BadMagic | Status::BadCrc);
         restarted &= !valid;
@@ -170,8 +182,9 @@ impl BrainCommTask {
         spi2: SPI2<'static>,
         dma_channel: DMA_CH0<'static>,
         links: BrainCommLinks,
+        ota: Ota,
     ) {
-        let token = run_brain_comm(spi, spi2, dma_channel, links)
+        let token = run_brain_comm(spi, spi2, dma_channel, links, ota)
             .expect("Failed to create BrainCommTask (token exhaustion)");
         spawner.spawn(token);
     }

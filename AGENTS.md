@@ -14,6 +14,11 @@ cargo run                # flashes with espflash and opens the serial monitor
 
 Toolchain is `esp` (see `rust-toolchain.toml`), target `xtensa-esp32s3-none-elf`.
 
+Flash layout is `partitions.csv` (two OTA slots). The runners in `.cargo/config.toml` pass it:
+espflash gets `--partition-table partitions.csv --erase-parts otadata` (so a USB flash always wins
+over an OTA image), probe-rs gets `--idf-partition-table partitions.csv`. Keep these flags on any
+other flash command.
+
 Tests run on the board with embedded-test: `cargo hil` (board on USB, needs probe-rs:
 `cargo install probe-rs-tools --locked`). Suites live in `tests/hil/`, one `[[test]]` entry per file
 in `Cargo.toml`. CI only compiles them (`cargo test --no-run`). HAL-free maths is tested on the
@@ -36,7 +41,9 @@ plus the firmware bin (`src/main.rs`) so tests can import modules.
   Use `CriticalSectionRawMutex` for anything crossing cores.
 - The BrainBoard is the SPI master. Wire format spec: [wiki](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control/wiki/BrainBoard-SPI-Protocol).
   `brain_comm/protocol.rs` encodes/decodes frames (pure functions, no I/O),
-  `brain_comm/communication.rs` runs the SPI exchange and routes requests in `handle`.
+  `brain_comm/communication.rs` runs the SPI exchange and routes requests in `handle`,
+  `brain_comm/ota.rs` writes BrainBoard OTA pushes to the other slot and runs the trial boot
+  check at startup (`trial_boot`, first thing in `main`).
 - `board.rs` is the single source of truth for pin mapping and peripheral ownership.
 
 ## Code conventions

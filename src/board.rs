@@ -1,8 +1,8 @@
 use esp_hal::clock::CpuClock;
 use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig, Pin, Pull};
 use esp_hal::peripherals::{
-    ADC1, CPU_CTRL, DMA_CH0, FROM_CPU_INTR1, GPIO1, GPIO4, GPIO5, GPIO6, GPIO7, GPIO8, GPIO9, I2C0,
-    LEDC, MCPWM0, SPI2,
+    ADC1, CPU_CTRL, DMA_CH0, FLASH, FROM_CPU_INTR1, GPIO1, GPIO4, GPIO5, GPIO6, GPIO7, GPIO8,
+    GPIO9, I2C0, LEDC, MCPWM0, SPI2,
 };
 use esp_hal::rtc_cntl::SocResetReason;
 use esp_hal::system::reset_reason;
@@ -39,6 +39,7 @@ pub struct BoardPeripherals {
     pub mcpwm0: MCPWM0<'static>,
     pub cpu_ctrl: CPU_CTRL<'static>,
     pub intr1: FROM_CPU_INTR1<'static>,
+    pub flash: FLASH<'static>,
 }
 
 pub struct Board {
@@ -124,6 +125,7 @@ impl Board {
             mcpwm0: peripherals.MCPWM0,
             cpu_ctrl: peripherals.CPU_CTRL,
             intr1: peripherals.FROM_CPU_INTR1,
+            flash: peripherals.FLASH,
         };
 
         info!("Board config done");
@@ -140,7 +142,7 @@ impl Board {
         }
     }
 
-    // The panic handler is the only caller of software_reset, so a software reset means we panicked
+    // Any software reset counts: a panic, or an OTA reboot (the Control did restart, stopped by BEGIN)
     // shortcut: a probe-rs reset reads as CoreSw too and counts as a panic; power-cycle for a clean boot
     pub fn restarted_after_panic() -> bool {
         reset_reason() == Some(SocResetReason::CoreSw)

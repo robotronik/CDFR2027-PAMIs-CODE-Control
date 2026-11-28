@@ -9,10 +9,11 @@
 
 use embassy_executor::Spawner;
 use esp_hal::system::{Stack, software_reset};
+use esp_storage::FlashStorage;
 use static_cell::{ConstStaticCell, StaticCell};
 
 use pami_control::board::Board;
-use pami_control::brain_comm::{BrainCommLinks, BrainCommTask};
+use pami_control::brain_comm::{BrainCommLinks, BrainCommTask, Ota, trial_boot};
 use pami_control::motor_control::{MotionCommandChannel, MotorControlTask, Otos, RobotPosWatch};
 use pami_control::servo_control::{ServoCommandChannel, ServoControlTask};
 use pami_control::utility::{BatteryLowWatch, BatteryTask, ButtonTask, LedTask};
@@ -43,6 +44,11 @@ static BATTERY_LOW: BatteryLowWatch = BatteryLowWatch::new();
 async fn main(spawner: Spawner) -> ! {
     esp_println::logger::init_logger_from_env();
     let board = Board::init();
+    // The only FlashStorage: one created after a flash write reads the flash size as 0
+    let mut flash = FlashStorage::new(board.peripherals.flash).multicore_auto_park();
+    if trial_boot(&mut flash) {
+        software_reset();
+    }
 
     let motors = board.motors;
     let mcpwm0 = board.peripherals.mcpwm0;
@@ -98,6 +104,7 @@ async fn main(spawner: Spawner) -> ! {
                 .receiver()
                 .expect("BatteryLow watch has no free receiver slot"),
         },
+        Ota::new(flash),
     );
 
     core::future::pending().await
