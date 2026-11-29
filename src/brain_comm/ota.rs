@@ -66,6 +66,7 @@ impl Ota {
                 if size == 0 || size % 8 != 0 || size as usize > slot_size {
                     return Ok(Status::BadArgument);
                 }
+                // shortcut: flash erases park Core 1 (~45 ms, motors keep their last duty), fine while pushes only run at boot; wait for the robot to stop if pushes ever run mid-match
                 if motion.try_send(MotionCommand::Stop).is_err() {
                     return Ok(Status::QueueFull);
                 }
@@ -153,7 +154,7 @@ fn try_trial_boot(flash: &mut FlashStorage<'static>) -> Result<bool, Error> {
         OtaImageState::New => updater.set_current_ota_state(OtaImageState::PendingVerify)?,
         OtaImageState::PendingVerify => {
             warn!("Ota: trial image was never confirmed, rolling back");
-            updater.set_current_ota_state(OtaImageState::Invalid)?;
+            // No Invalid mark: if power drops mid-rollback, this entry stays PendingVerify and the next boot retries
             updater.activate_next_partition()?;
             updater.set_current_ota_state(OtaImageState::Valid)?;
             return Ok(true);

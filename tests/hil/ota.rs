@@ -285,7 +285,10 @@ mod tests {
         reset_otadata(&mut flash);
         assert!(rolled_back);
         assert_eq!(after, (AppPartitionSubType::Ota1, OtaImageState::Valid));
-        assert_eq!(ota_0, (AppPartitionSubType::Ota0, OtaImageState::Invalid));
+        assert_eq!(
+            ota_0,
+            (AppPartitionSubType::Ota0, OtaImageState::PendingVerify)
+        );
     }
 
     #[test]

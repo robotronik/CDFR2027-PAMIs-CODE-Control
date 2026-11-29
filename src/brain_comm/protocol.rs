@@ -98,7 +98,7 @@ fn read_u32(data: &[u8], at: usize) -> u32 {
 }
 
 fn read_f32(data: &[u8], at: usize) -> Result<f32, Status> {
-    let value = f32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
+    let value = f32::from_bits(read_u32(data, at));
     if value.is_finite() {
         Ok(value)
     } else {
