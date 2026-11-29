@@ -124,10 +124,11 @@ impl Ota {
 
 // CRC32 of the first `size` bytes of `region`
 fn crc32(region: &mut FlashRegion<'_, 'static>, size: u32) -> Result<u32, Error> {
-    let mut chunk = [0; 256];
+    const CHUNK: usize = 256;
+    let mut chunk = [0; CHUNK];
     let mut crc = 0;
-    for offset in (0..size).step_by(chunk.len()) {
-        let bytes = &mut chunk[..(size - offset).min(256) as usize];
+    for offset in (0..size).step_by(CHUNK) {
+        let bytes = &mut chunk[..((size - offset) as usize).min(CHUNK)];
         region.read(offset, bytes)?;
         crc = crc32_le(crc, bytes);
     }
