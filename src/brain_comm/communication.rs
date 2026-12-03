@@ -137,7 +137,7 @@ async fn run_brain_comm(
 
     let (mut seq, mut status) = (0, Status::Ack);
     // Cleared once a valid frame shows the Brain clocked a reply carrying it
-    let mut restarted = Board::restarted_after_panic();
+    let mut restarted = Board::restarted_by_software();
     let mut last_valid = Instant::now();
     loop {
         // The pos watch stays empty until MotorControl's first OTOS read

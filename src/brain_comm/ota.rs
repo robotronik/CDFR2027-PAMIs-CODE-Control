@@ -97,6 +97,7 @@ impl Ota {
                 if crc32(&mut updater.next_partition()?.0, size)? != crc {
                     return Ok(Status::BadArgument);
                 }
+                // shortcut: a power cut between these two writes boots the new image with no trial (no rollback); the window is two flash writes and the CRC already matched, revisit if esp-bootloader-esp-idf can write both at once
                 updater.activate_next_partition()?;
                 updater.set_current_ota_state(OtaImageState::New)?;
                 self.reset_pending = true;

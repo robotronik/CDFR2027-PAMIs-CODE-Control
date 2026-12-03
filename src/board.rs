@@ -144,7 +144,7 @@ impl Board {
 
     // Any software reset counts: a panic, or an OTA reboot (the Control did restart, stopped by BEGIN)
     // shortcut: a probe-rs reset reads as CoreSw too and counts as a panic; power-cycle for a clean boot
-    pub fn restarted_after_panic() -> bool {
+    pub fn restarted_by_software() -> bool {
         reset_reason() == Some(SocResetReason::CoreSw)
     }
 

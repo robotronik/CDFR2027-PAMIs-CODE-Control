@@ -77,8 +77,8 @@ impl Otos {
             }
             Timer::after_millis(500).await;
         }
-        if Board::restarted_after_panic() {
-            info!("OTOS: restarted after a panic, keeping the current pose");
+        if Board::restarted_by_software() {
+            info!("OTOS: software restart, keeping the current pose");
             return;
         }
 
