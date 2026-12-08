@@ -10,7 +10,7 @@ esp_bootloader_esp_idf::esp_app_desc!();
 mod tests {
     use core::f32::consts::PI;
     use pami_control::board::Board;
-    use pami_control::motor_control::{Otos, decode_pose};
+    use pami_control::motor_control::{Otos, RobotPos, decode_pose, encode_pose};
 
     fn assert_close(actual: f32, expected: f32) {
         assert!(
@@ -68,6 +68,21 @@ mod tests {
         assert!((vel.omega + PI).abs() < 1e-3);
     }
 
+    // Table-frame pose through the registers and back, theta wrapped into ]-pi, pi]
+    #[test]
+    fn encode_pose_round_trips_through_decode() {
+        let mut raw = [0u8; 12];
+        raw[..6].copy_from_slice(&encode_pose(&RobotPos {
+            x: -1500.0,
+            y: 1000.0,
+            theta: 3.0 * PI / 2.0,
+        }));
+        let (pos, _) = decode_pose(&raw);
+        assert!((pos.x + 1500.0).abs() < 0.5);
+        assert!((pos.y - 1000.0).abs() < 0.5);
+        assert_close(pos.theta, -PI / 2.0);
+    }
+
     // Needs the OTOS plugged in: after init, a robot at rest reads (0, 0, 0) within 5 mm and ~1°
     #[test]
     #[timeout(10)]
@@ -77,6 +92,30 @@ mod tests {
         let (pos, _) = otos.read_pos().await.expect("OTOS read failed");
         assert!(
             pos.x.abs() < 5.0 && pos.y.abs() < 5.0 && pos.theta.abs() < 0.02,
+            "{:?}",
+            pos
+        );
+    }
+
+    // Needs the OTOS plugged in: a written pose reads back, the robot at rest
+    #[test]
+    #[timeout(10)]
+    async fn otos_set_pos_then_read_it_back(board: Board) {
+        let mut otos = Otos::new(board.i2c, board.peripherals.i2c0);
+        otos.init().await;
+        let set = RobotPos {
+            x: -1200.0,
+            y: 800.0,
+            theta: 1.0,
+        };
+        otos.set_pos(&set).await.expect("OTOS write failed");
+        // The OTOS applies a host write on its next loop
+        embassy_time::Timer::after_millis(20).await;
+        let (pos, _) = otos.read_pos().await.expect("OTOS read failed");
+        assert!(
+            (pos.x - set.x).abs() < 5.0
+                && (pos.y - set.y).abs() < 5.0
+                && (pos.theta - set.theta).abs() < 0.02,
             "{:?}",
             pos
         );

@@ -42,6 +42,8 @@ plus the firmware bin (`src/main.rs`) so tests can import modules.
 - The BrainBoard is the SPI master. Wire format spec: [wiki](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control/wiki/BrainBoard-SPI-Protocol).
   `brain_comm/protocol.rs` encodes/decodes frames (pure functions, no I/O),
   `brain_comm/communication.rs` runs the SPI exchange and routes requests in `handle`,
+  `SetPose` (0x08) writes the OTOS position registers: the Brain sends its start pose at the start signal, so
+  poses are in the table frame from then on (OTOS frame, origin at power-on, before it).
   `brain_comm/ota.rs` writes BrainBoard OTA pushes to the other slot and runs the trial boot
   check at startup (`trial_boot`, first thing in `main`).
 - `board.rs` is the single source of truth for pin mapping and peripheral ownership.

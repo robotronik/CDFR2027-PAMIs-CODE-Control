@@ -1,7 +1,7 @@
 // Robotronik board running the SparkFun OTOS firmware, see
 // https://github.com/robotronik/Optical_Tracking_Odometry_Sensor (Firmware/SFE/Inc/registers.h)
 
-use super::robot_state::{RobotPos, RobotVel};
+use super::robot_state::{RobotPos, RobotVel, wrap_angle};
 use crate::board::{Board, I2cPins};
 use core::f32::consts::PI;
 use embassy_time::{Duration, Timer, with_timeout};
@@ -33,7 +33,7 @@ const RAD_PER_LSB: f32 = PI / 32768.0;
 const MM_S_PER_LSB: f32 = 5_000.0 / 32768.0;
 const RAD_S_PER_LSB: f32 = 2000.0 * PI / 180.0 / 32768.0;
 
-// World frame: x forward and y left at reset, theta counter-clockwise
+// World frame: x forward and y left at reset, theta counter-clockwise; the table frame once SetPose wrote it
 pub fn decode_pose(raw: &[u8; 12]) -> (RobotPos, RobotVel) {
     let at = |i: usize| i16::from_le_bytes([raw[i], raw[i + 1]]) as f32;
     let pos = RobotPos {
@@ -47,6 +47,20 @@ pub fn decode_pose(raw: &[u8; 12]) -> (RobotPos, RobotVel) {
         omega: at(10) * RAD_S_PER_LSB,
     };
     (pos, vel)
+}
+
+// Inverse of decode_pose for the three position registers; the float to i16 cast saturates
+pub fn encode_pose(pos: &RobotPos) -> [u8; 6] {
+    let values = [
+        pos.x / MM_PER_LSB,
+        pos.y / MM_PER_LSB,
+        wrap_angle(pos.theta) / RAD_PER_LSB,
+    ];
+    let mut raw = [0u8; 6];
+    for (i, value) in values.iter().enumerate() {
+        raw[i * 2..i * 2 + 2].copy_from_slice(&(*value as i16).to_le_bytes());
+    }
+    raw
 }
 
 pub struct Otos {
@@ -112,6 +126,17 @@ impl Otos {
             .await
             .map_err(|_| Error::Timeout)??;
         Ok(decode_pose(&raw))
+    }
+
+    // The OTOS applies it only once all six position bytes are written, so one write carries them all
+    pub async fn set_pos(&mut self, pos: &RobotPos) -> Result<(), Error> {
+        let mut bytes = [0u8; 7];
+        bytes[0] = REG_POSITION;
+        bytes[1..].copy_from_slice(&encode_pose(pos));
+        let write = self.i2c.write_async(ADDRESS, &bytes);
+        with_timeout(READ_TIMEOUT, write)
+            .await
+            .map_err(|_| Error::Timeout)?
     }
 
     async fn read_reg(&mut self, reg: u8) -> Result<u8, Error> {

@@ -68,6 +68,8 @@ async fn run_motor_control(
     // Stop needs the current pose, only known after the OTOS read. Pending at boot so the robot
     // holds where it is: after a warm restart the OTOS pose is kept and origin may be far away.
     let mut stop_pending = true;
+    // Retried every tick until the OTOS takes it
+    let mut pose_to_set: Option<RobotPos> = None;
     let mut otos_ok = true;
     let mut control_loop = ControlLoop::default();
 
@@ -89,6 +91,24 @@ async fn run_motor_control(
                     target_pos = RobotPos { x, y, theta };
                     stop_pending = false;
                     control_loop.reset();
+                }
+                // Holds where it is in the new frame, unless a TargetPos follows in the same drain
+                MotionCommand::SetPose { x, y, theta } => {
+                    pose_to_set = Some(RobotPos { x, y, theta });
+                    stop_pending = true;
+                    control_loop.reset();
+                }
+            }
+        }
+
+        if let Some(pose) = pose_to_set {
+            match otos.set_pos(&pose).await {
+                Ok(()) => pose_to_set = None,
+                Err(err) => {
+                    // Steering with the old frame's pose toward a table-frame target would go anywhere
+                    warn!("MotorControl: OTOS set pose failed ({:?}), braking", err);
+                    set_duties([(PWM_PERIOD, PWM_PERIOD); 3]);
+                    continue;
                 }
             }
         }

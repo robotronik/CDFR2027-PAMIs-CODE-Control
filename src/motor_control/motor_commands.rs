@@ -5,6 +5,8 @@ use embassy_sync::channel::{self, Channel};
 pub enum MotionCommand {
     Stop,
     TargetPos { x: f32, y: f32, theta: f32 },
+    // Overwrites the OTOS pose: the Brain sends the start pose, in the table frame
+    SetPose { x: f32, y: f32, theta: f32 },
 }
 
 pub const MOTION_COMMAND_DEPTH: usize = 4;

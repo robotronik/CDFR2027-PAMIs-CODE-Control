@@ -89,6 +89,11 @@ pub fn decode(frame: &Frame) -> Result<Request, Status> {
             crc: read_u32(data, 0),
             size: read_u32(data, 4),
         })),
+        0x08 => Ok(Request::Motion(MotionCommand::SetPose {
+            x: read_f32(data, 0)?,
+            y: read_f32(data, 4)?,
+            theta: read_f32(data, 8)?,
+        })),
         _ => Err(Status::UnknownOpcode),
     }
 }

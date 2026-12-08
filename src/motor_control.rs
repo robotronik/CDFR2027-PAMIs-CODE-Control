@@ -9,5 +9,5 @@ pub use control_law::{
 };
 pub use motor_commands::{MotionCommand, MotionCommandChannel, MotionCommandSender};
 pub use motors::MotorControlTask;
-pub use otos::{Otos, decode_pose};
+pub use otos::{Otos, decode_pose, encode_pose};
 pub use robot_state::{RobotPos, RobotPosReceiver, RobotPosWatch, RobotVel, wrap_angle};

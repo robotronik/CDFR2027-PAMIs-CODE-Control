@@ -96,6 +96,18 @@ mod tests {
         );
     }
 
+    #[test]
+    fn decode_set_pose() {
+        assert_eq!(
+            decode(&frame(0x08, 1, &f32s([-1500.0, 1000.0, -1.5]))),
+            Ok(Request::Motion(MotionCommand::SetPose {
+                x: -1500.0,
+                y: 1000.0,
+                theta: -1.5
+            }))
+        );
+    }
+
     // SetServo decodes id and angle, including the edge values id 0 and 180°
     #[test]
     fn decode_set_servo() {
@@ -146,6 +158,10 @@ mod tests {
         ] {
             assert_eq!(
                 decode(&frame(0x02, 0, &f32s(bad))),
+                Err(Status::BadArgument)
+            );
+            assert_eq!(
+                decode(&frame(0x08, 0, &f32s(bad))),
                 Err(Status::BadArgument)
             );
         }
