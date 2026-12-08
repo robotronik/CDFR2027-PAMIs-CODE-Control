@@ -11,7 +11,7 @@ mod robot_state;
 use control_law::{CONTROL_PERIOD, ControlLoop, ControlParams, PWM_PERIOD};
 use metrics::AxisMetrics;
 use plant::Plant;
-use robot_state::{RobotPos, RobotVel};
+use robot_state::{RobotPose, RobotVel};
 
 // Colour thresholds, lower is better: (green up to, yellow up to), red above
 const RISE_TIME_S: (f32, f32) = (1.0, 2.0);
@@ -30,8 +30,8 @@ const AXES: [(&str, &str); 3] = [("x", "mm"), ("y", "mm"), ("θ", "°")];
 
 #[derive(Clone, Copy)]
 struct SimConfig {
-    start: RobotPos,
-    target: RobotPos,
+    start: RobotPose,
+    target: RobotPose,
     params: ControlParams,
     max_speed: f32,
     tau: f32,
@@ -42,12 +42,12 @@ struct SimConfig {
 impl Default for SimConfig {
     fn default() -> Self {
         Self {
-            start: RobotPos {
+            start: RobotPose {
                 x: 0.0,
                 y: 0.0,
                 theta: 0.0,
             },
-            target: RobotPos {
+            target: RobotPose {
                 x: 500.0,
                 y: 300.0,
                 theta: core::f32::consts::FRAC_PI_2,
@@ -63,7 +63,7 @@ impl Default for SimConfig {
 
 struct Sample {
     t: f32,
-    pos: RobotPos,
+    pose: RobotPose,
     vel: RobotVel,
     commands: [i16; 3],
 }
@@ -86,13 +86,13 @@ fn simulate(cfg: &SimConfig) -> Vec<Sample> {
     // One sample per plant step, so slow replays stay smooth between control ticks
     let mut samples = Vec::with_capacity((ticks * SUBSTEPS) as usize);
     for tick in 0..ticks {
-        let (pos, vel) = (plant.pos, plant.velocity());
+        let (pose, vel) = (plant.pose, plant.velocity());
         let commands =
-            control.calculate_motor_commands(cfg.target - pos, vel, pos.theta, CONTROL_PERIOD);
+            control.calculate_motor_commands(cfg.target - pose, vel, pose.theta, CONTROL_PERIOD);
         for sub in 0..SUBSTEPS {
             samples.push(Sample {
                 t: (tick * SUBSTEPS + sub) as f32 * dt,
-                pos: plant.pos,
+                pose: plant.pose,
                 vel: plant.velocity(),
                 commands,
             });
@@ -176,7 +176,7 @@ fn metric_cells(unit: &str, m: &AxisMetrics) -> ([(String, Option<Grade>); 6], G
 fn axis_metrics(cfg: &SimConfig, samples: &[Sample]) -> [AxisMetrics; 3] {
     let (s, t) = (cfg.start, cfg.target);
     let times: Vec<f32> = samples.iter().map(|s| s.t).collect();
-    let series = |f: fn(&RobotPos) -> f32| samples.iter().map(|s| f(&s.pos)).collect::<Vec<_>>();
+    let series = |f: fn(&RobotPose) -> f32| samples.iter().map(|s| f(&s.pose)).collect::<Vec<_>>();
     let theta_target = s.theta + robot_state::wrap_angle(t.theta - s.theta);
     [
         metrics::analyze(&times, &series(|p| p.x), s.x, t.x, 2.0),

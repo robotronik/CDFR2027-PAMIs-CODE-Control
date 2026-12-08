@@ -1,6 +1,6 @@
 use crate::control_law::{PWM_PERIOD, WHEEL_ANGLES};
 use crate::metrics::AxisMetrics;
-use crate::robot_state::{RobotPos, wrap_angle};
+use crate::robot_state::{RobotPose, wrap_angle};
 use crate::{
     AXES, COLUMNS, Grade, SATURATION_PCT, Sample, SimConfig, axis_metrics, metric_cells,
     saturation_pct, simulate, verdict_text,
@@ -194,7 +194,7 @@ impl App {
     fn top_view(&self, ui: &mut Ui) {
         let trail_end = self.index();
         let s = &self.samples[trail_end];
-        let (x, y, theta) = (s.pos.x as f64, s.pos.y as f64, s.pos.theta as f64);
+        let (x, y, theta) = (s.pose.x as f64, s.pose.y as f64, s.pose.theta as f64);
         let target = self.config.target;
         let (tx, ty, ttheta) = (target.x as f64, target.y as f64, target.theta as f64);
         let at = |angle: f64| {
@@ -206,7 +206,7 @@ impl App {
         let path = |samples: &[Sample]| -> PlotPoints<'_> {
             samples
                 .iter()
-                .map(|s| [s.pos.x as f64, s.pos.y as f64])
+                .map(|s| [s.pose.x as f64, s.pose.y as f64])
                 .collect()
         };
         Plot::new("top")
@@ -293,14 +293,14 @@ impl App {
                 .y_axis_label(label.to_string())
         };
         plot("xy", "error (mm)").show(ui, |plot| {
-            plot.line(Line::new("x", series(&|s| target.x - s.pos.x)));
-            plot.line(Line::new("y", series(&|s| target.y - s.pos.y)));
+            plot.line(Line::new("x", series(&|s| target.x - s.pose.x)));
+            plot.line(Line::new("y", series(&|s| target.y - s.pose.y)));
             plot.vline(cursor.clone());
         });
         plot("theta", "θ error (°)").show(ui, |plot| {
             plot.line(Line::new(
                 "θ",
-                series(&|s| wrap_angle(target.theta - s.pos.theta).to_degrees()),
+                series(&|s| wrap_angle(target.theta - s.pose.theta).to_degrees()),
             ));
             plot.vline(cursor.clone());
         });
@@ -390,17 +390,17 @@ fn slider(
 }
 
 // θ is edited in degrees, stored in radians
-fn pose(ui: &mut Ui, label: &str, pos: &mut RobotPos) -> bool {
+fn pose(ui: &mut Ui, label: &str, pose: &mut RobotPose) -> bool {
     ui.label(label);
     let changed = ui
         .horizontal(|ui| {
-            let mut degrees = pos.theta.to_degrees();
+            let mut degrees = pose.theta.to_degrees();
             // Non-short-circuit `|` so every widget is drawn
-            let changed = ui.add(DragValue::new(&mut pos.x).suffix(" mm")).changed()
-                | ui.add(DragValue::new(&mut pos.y).suffix(" mm")).changed()
+            let changed = ui.add(DragValue::new(&mut pose.x).suffix(" mm")).changed()
+                | ui.add(DragValue::new(&mut pose.y).suffix(" mm")).changed()
                 | ui.add(DragValue::new(&mut degrees).suffix("°")).changed();
             if changed {
-                pos.theta = degrees.to_radians();
+                pose.theta = degrees.to_radians();
             }
             changed
         })

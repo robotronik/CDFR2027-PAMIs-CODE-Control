@@ -14,7 +14,7 @@ use static_cell::{ConstStaticCell, StaticCell};
 
 use pami_control::board::Board;
 use pami_control::brain_comm::{BrainCommLinks, BrainCommTask, Ota, trial_boot};
-use pami_control::motor_control::{MotionCommandChannel, MotorControlTask, Otos, RobotPosWatch};
+use pami_control::motor_control::{MotionCommandChannel, MotorControlTask, Otos, RobotPoseWatch};
 use pami_control::servo_control::{ServoCommandChannel, ServoControlTask};
 use pami_control::utility::{BatteryLowWatch, BatteryTask, ButtonTask, LedTask};
 
@@ -32,7 +32,7 @@ static STACK_CORE_1: ConstStaticCell<Stack<8192>> = ConstStaticCell::new(Stack::
 static EXECUTOR_CORE_1: StaticCell<esp_rtos::embassy::Executor> = StaticCell::new();
 
 static MOTION_COMMANDS: MotionCommandChannel = MotionCommandChannel::new();
-static ROBOT_POS: RobotPosWatch = RobotPosWatch::new();
+static ROBOT_POSE: RobotPoseWatch = RobotPoseWatch::new();
 static SERVO_COMMANDS: ServoCommandChannel = ServoCommandChannel::new();
 static BATTERY_LOW: BatteryLowWatch = BatteryLowWatch::new();
 
@@ -67,7 +67,7 @@ async fn main(spawner: Spawner) -> ! {
                     mcpwm0,
                     otos,
                     MOTION_COMMANDS.receiver(),
-                    ROBOT_POS.sender(),
+                    ROBOT_POSE.sender(),
                 );
             });
         },
@@ -97,9 +97,9 @@ async fn main(spawner: Spawner) -> ! {
         BrainCommLinks {
             motion: MOTION_COMMANDS.sender(),
             servo: SERVO_COMMANDS.sender(),
-            robot_pos: ROBOT_POS
+            robot_pose: ROBOT_POSE
                 .receiver()
-                .expect("RobotPos watch has no free receiver slot"),
+                .expect("RobotPose watch has no free receiver slot"),
             battery_low: BATTERY_LOW
                 .receiver()
                 .expect("BatteryLow watch has no free receiver slot"),

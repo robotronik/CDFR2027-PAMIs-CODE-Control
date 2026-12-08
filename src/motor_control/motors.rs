@@ -1,7 +1,7 @@
 use super::control_law::{CONTROL_PERIOD, ControlLoop, PWM_PERIOD, motor_duty};
 use super::motor_commands::{MotionCommand, MotionCommandReceiver};
 use super::otos::Otos;
-use super::robot_state::{RobotPos, RobotPosSender};
+use super::robot_state::{RobotPose, RobotPoseSender};
 use crate::board::DcMotorPins;
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Instant, Ticker};
@@ -19,7 +19,7 @@ async fn run_motor_control(
     mcpwm0: MCPWM0<'static>,
     mut otos: Otos,
     command_receiver: MotionCommandReceiver,
-    pos_sender: RobotPosSender,
+    pose_sender: RobotPoseSender,
 ) {
     let clock_cfg = PeripheralClockConfig::with_frequency(Rate::from_mhz(40)).unwrap();
     let mut mcpwm = McPwm::new(mcpwm0, clock_cfg);
@@ -64,12 +64,12 @@ async fn run_motor_control(
 
     otos.init().await;
 
-    let mut target_pos = RobotPos::default();
+    let mut target_pose = RobotPose::default();
     // Stop needs the current pose, only known after the OTOS read. Pending at boot so the robot
     // holds where it is: after a warm restart the OTOS pose is kept and origin may be far away.
     let mut stop_pending = true;
     // Retried every tick until the OTOS takes it
-    let mut pose_to_set: Option<RobotPos> = None;
+    let mut pose_to_set: Option<RobotPose> = None;
     let mut otos_ok = true;
     let mut control_loop = ControlLoop::default();
 
@@ -87,14 +87,14 @@ async fn run_motor_control(
                     stop_pending = true;
                     control_loop.reset();
                 }
-                MotionCommand::TargetPos { x, y, theta } => {
-                    target_pos = RobotPos { x, y, theta };
+                MotionCommand::TargetPose { x, y, theta } => {
+                    target_pose = RobotPose { x, y, theta };
                     stop_pending = false;
                     control_loop.reset();
                 }
-                // Holds where it is in the new frame, unless a TargetPos follows in the same drain
+                // Holds where it is in the new frame, unless a TargetPose follows in the same drain
                 MotionCommand::SetPose { x, y, theta } => {
-                    pose_to_set = Some(RobotPos { x, y, theta });
+                    pose_to_set = Some(RobotPose { x, y, theta });
                     stop_pending = true;
                     control_loop.reset();
                 }
@@ -102,7 +102,7 @@ async fn run_motor_control(
         }
 
         if let Some(pose) = pose_to_set {
-            match otos.set_pos(&pose).await {
+            match otos.set_pose(&pose).await {
                 Ok(()) => pose_to_set = None,
                 Err(err) => {
                     // Steering with the old frame's pose toward a table-frame target would go anywhere
@@ -114,7 +114,7 @@ async fn run_motor_control(
         }
 
         let read_time = Instant::now();
-        let (current_pos, current_vel) = match otos.read_pos().await {
+        let (current_pose, current_vel) = match otos.read_pose().await {
             Ok(reading) => reading,
             Err(err) => {
                 // Steering on a stale position is worse than braking for a tick
@@ -125,7 +125,7 @@ async fn run_motor_control(
                 // Both inputs high = DRV8871 brake (both low would coast)
                 set_duties([(PWM_PERIOD, PWM_PERIOD); 3]);
                 // Empty watch: BrainComm reports ODOMETRY_NOT_READY
-                pos_sender.clear();
+                pose_sender.clear();
                 continue;
             }
         };
@@ -137,7 +137,7 @@ async fn run_motor_control(
 
         // Brake, then hold the pose where the robot was when Stop arrived
         if stop_pending {
-            target_pos = current_pos;
+            target_pose = current_pose;
             stop_pending = false;
         }
 
@@ -146,14 +146,14 @@ async fn run_motor_control(
         last_read_time = read_time;
 
         let commands = control_loop.calculate_motor_commands(
-            target_pos - current_pos,
+            target_pose - current_pose,
             current_vel,
-            current_pos.theta,
+            current_pose.theta,
             dt,
         );
         set_duties(commands.map(motor_duty));
 
-        pos_sender.send(current_pos);
+        pose_sender.send(current_pose);
     }
 }
 
@@ -166,9 +166,9 @@ impl MotorControlTask {
         mcpwm0: MCPWM0<'static>,
         otos: Otos,
         command_receiver: MotionCommandReceiver,
-        pos_sender: RobotPosSender,
+        pose_sender: RobotPoseSender,
     ) {
-        let token = run_motor_control(motors, mcpwm0, otos, command_receiver, pos_sender)
+        let token = run_motor_control(motors, mcpwm0, otos, command_receiver, pose_sender)
             .expect("Failed to create MotorControlTask (token exhaustion)");
         spawner.spawn(token);
     }

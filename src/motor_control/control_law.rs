@@ -1,4 +1,4 @@
-use super::robot_state::{RobotPos, RobotVel};
+use super::robot_state::{RobotPose, RobotVel};
 use core::f32::consts::PI;
 use embassy_time::Duration;
 use libm::{cosf, roundf, sinf};
@@ -63,7 +63,7 @@ impl ControlLoop {
     // current_heading is needed on top of the error: it says which world direction each wheel faces.
     pub fn calculate_motor_commands(
         &mut self,
-        error: RobotPos,
+        error: RobotPose,
         velocity: RobotVel,
         current_heading: f32,
         dt: Duration,

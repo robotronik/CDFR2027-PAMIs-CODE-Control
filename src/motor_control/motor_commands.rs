@@ -4,7 +4,7 @@ use embassy_sync::channel::{self, Channel};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MotionCommand {
     Stop,
-    TargetPos { x: f32, y: f32, theta: f32 },
+    TargetPose { x: f32, y: f32, theta: f32 },
     // Overwrites the OTOS pose: the Brain sends the start pose, in the table frame
     SetPose { x: f32, y: f32, theta: f32 },
 }

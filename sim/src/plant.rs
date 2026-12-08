@@ -1,5 +1,5 @@
 use crate::control_law::{PWM_PERIOD, WHEEL_ANGLES};
-use crate::robot_state::{RobotPos, RobotVel};
+use crate::robot_state::{RobotPose, RobotVel};
 
 pub struct Plant {
     // Wheel surface speed at full duty, in mm/s
@@ -10,7 +10,7 @@ pub struct Plant {
     pub deadband: f32,
     // Robot centre to wheel contact, in mm
     pub wheel_distance: f32,
-    pub pos: RobotPos,
+    pub pose: RobotPose,
     wheel_speeds: [f32; 3],
 }
 
@@ -20,28 +20,28 @@ impl Plant {
         tau: f32,
         deadband: f32,
         wheel_distance: f32,
-        pos: RobotPos,
+        pose: RobotPose,
     ) -> Self {
         Self {
             max_speed,
             tau,
             deadband,
             wheel_distance,
-            pos,
+            pose,
             wheel_speeds: [0.0; 3],
         }
     }
 
     pub fn velocity(&self) -> RobotVel {
-        forward_kinematics(self.wheel_speeds, self.pos.theta, self.wheel_distance)
+        forward_kinematics(self.wheel_speeds, self.pose.theta, self.wheel_distance)
     }
 
     // shortcut: wheels lag independently (no shared robot inertia), upgrade to a rigid-body model if tuning on hardware disagrees
     pub fn step(&mut self, commands: [i16; 3], dt: f32) {
         let vel = self.velocity();
-        self.pos.x += vel.vx * dt;
-        self.pos.y += vel.vy * dt;
-        self.pos.theta += vel.omega * dt;
+        self.pose.x += vel.vx * dt;
+        self.pose.y += vel.vy * dt;
+        self.pose.theta += vel.omega * dt;
         for (speed, command) in self.wheel_speeds.iter_mut().zip(commands) {
             let u = command as f32 / PWM_PERIOD as f32;
             let u_eff = if u.abs() < self.deadband { 0.0 } else { u };
@@ -85,7 +85,7 @@ mod tests {
             max_wheel_speed: PWM_PERIOD as f32,
             ..ControlParams::DEFAULT
         };
-        let error = RobotPos {
+        let error = RobotPose {
             x: 100.0,
             y: 0.0,
             theta: 0.0,

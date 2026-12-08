@@ -1,6 +1,6 @@
 // Wire format: https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control/wiki/BrainBoard-SPI-Protocol
 
-use crate::motor_control::{MotionCommand, RobotPos};
+use crate::motor_control::{MotionCommand, RobotPose};
 use crate::servo_control::{SERVO_COUNT, ServoCommand};
 
 pub const FRAME_LEN: usize = 16;
@@ -63,7 +63,7 @@ pub fn decode(frame: &Frame) -> Result<Request, Status> {
     match frame[1] {
         0x00 => Ok(Request::Nop),
         0x01 => Ok(Request::Motion(MotionCommand::Stop)),
-        0x02 => Ok(Request::Motion(MotionCommand::TargetPos {
+        0x02 => Ok(Request::Motion(MotionCommand::TargetPose {
             x: read_f32(data, 0)?,
             y: read_f32(data, 4)?,
             theta: read_f32(data, 8)?,
@@ -116,14 +116,14 @@ pub const RESTARTED_FLAG: u8 = 0x20;
 pub const ODOMETRY_NOT_READY_FLAG: u8 = 0x40;
 pub const BATTERY_LOW_FLAG: u8 = 0x80;
 
-pub fn encode_reply(status: Status, flags: u8, seq: u8, pos: &RobotPos) -> Frame {
+pub fn encode_reply(status: Status, flags: u8, seq: u8, pose: &RobotPose) -> Frame {
     let mut frame = [0u8; FRAME_LEN];
     frame[0] = MAGIC;
     frame[1] = status as u8 | flags;
     frame[2] = seq;
-    frame[3..7].copy_from_slice(&pos.x.to_le_bytes());
-    frame[7..11].copy_from_slice(&pos.y.to_le_bytes());
-    frame[11..15].copy_from_slice(&pos.theta.to_le_bytes());
+    frame[3..7].copy_from_slice(&pose.x.to_le_bytes());
+    frame[7..11].copy_from_slice(&pose.y.to_le_bytes());
+    frame[11..15].copy_from_slice(&pose.theta.to_le_bytes());
     frame[15] = crc8(&frame[..15]);
     frame
 }

@@ -34,7 +34,7 @@ plus the firmware bin (`src/main.rs`) so tests can import modules.
 - **Tasks own their hardware and data.** They communicate only through `embassy_sync`
   channels declared as statics in `main.rs` and passed in as endpoints (no other globals):
   - `MOTION_COMMANDS` (`Channel`): BrainComm -> MotorControl
-  - `ROBOT_POS` (`Watch`, latest value): MotorControl -> BrainComm
+  - `ROBOT_POSE` (`Watch`, latest value): MotorControl -> BrainComm
   - `SERVO_COMMANDS` (`Channel`): BrainComm -> ServoControl
   - `BATTERY_LOW` (`Watch`, latest value): Battery -> BrainComm
   

@@ -4,7 +4,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::watch::{self, Watch};
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct RobotPos {
+pub struct RobotPose {
     pub x: f32,
     pub y: f32,
     pub theta: f32,
@@ -29,11 +29,11 @@ pub fn wrap_angle(angle: f32) -> f32 {
 }
 
 // Theta is wrapped so the error takes the shortest rotation
-impl Sub for RobotPos {
-    type Output = RobotPos;
+impl Sub for RobotPose {
+    type Output = RobotPose;
 
-    fn sub(self, rhs: RobotPos) -> RobotPos {
-        RobotPos {
+    fn sub(self, rhs: RobotPose) -> RobotPose {
+        RobotPose {
             x: self.x - rhs.x,
             y: self.y - rhs.y,
             theta: wrap_angle(self.theta - rhs.theta),
@@ -41,10 +41,10 @@ impl Sub for RobotPos {
     }
 }
 
-pub const ROBOT_POS_RECEIVERS: usize = 1;
+pub const ROBOT_POSE_RECEIVERS: usize = 1;
 
-pub type RobotPosWatch = Watch<CriticalSectionRawMutex, RobotPos, ROBOT_POS_RECEIVERS>;
-pub type RobotPosSender =
-    watch::Sender<'static, CriticalSectionRawMutex, RobotPos, ROBOT_POS_RECEIVERS>;
-pub type RobotPosReceiver =
-    watch::Receiver<'static, CriticalSectionRawMutex, RobotPos, ROBOT_POS_RECEIVERS>;
+pub type RobotPoseWatch = Watch<CriticalSectionRawMutex, RobotPose, ROBOT_POSE_RECEIVERS>;
+pub type RobotPoseSender =
+    watch::Sender<'static, CriticalSectionRawMutex, RobotPose, ROBOT_POSE_RECEIVERS>;
+pub type RobotPoseReceiver =
+    watch::Receiver<'static, CriticalSectionRawMutex, RobotPose, ROBOT_POSE_RECEIVERS>;

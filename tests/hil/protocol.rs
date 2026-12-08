@@ -18,7 +18,7 @@ mod tests {
         handle,
     };
     use pami_control::motor_control::{
-        MotionCommand, MotionCommandChannel, RobotPos, RobotPosWatch,
+        MotionCommand, MotionCommandChannel, RobotPose, RobotPoseWatch,
     };
     use pami_control::servo_control::{ServoCommand, ServoCommandChannel};
     use pami_control::utility::BatteryLowWatch;
@@ -26,14 +26,14 @@ mod tests {
     // The board resets between tests, so every test gets fresh inboxes
     static MOTION: MotionCommandChannel = Channel::new();
     static SERVO: ServoCommandChannel = Channel::new();
-    static POS: RobotPosWatch = Watch::new();
+    static POSE: RobotPoseWatch = Watch::new();
     static BATTERY_LOW: BatteryLowWatch = Watch::new();
 
     fn links() -> BrainCommLinks {
         BrainCommLinks {
             motion: MOTION.sender(),
             servo: SERVO.sender(),
-            robot_pos: POS.receiver().unwrap(),
+            robot_pose: POSE.receiver().unwrap(),
             battery_low: BATTERY_LOW.receiver().unwrap(),
         }
     }
@@ -85,10 +85,10 @@ mod tests {
     }
 
     #[test]
-    fn decode_target_pos() {
+    fn decode_target_pose() {
         assert_eq!(
             decode(&frame(0x02, 1, &f32s([100.0, -50.5, 1.5]))),
-            Ok(Request::Motion(MotionCommand::TargetPos {
+            Ok(Request::Motion(MotionCommand::TargetPose {
                 x: 100.0,
                 y: -50.5,
                 theta: 1.5
@@ -172,12 +172,12 @@ mod tests {
     // Reply bytes: magic, status, seq, x/y/theta as LE f32, then a valid CRC
     #[test]
     fn encode_reply_layout() {
-        let pos = RobotPos {
+        let pose = RobotPose {
             x: 1.0,
             y: 2.0,
             theta: -0.5,
         };
-        let f = encode_reply(Status::QueueFull, 0, 9, &pos);
+        let f = encode_reply(Status::QueueFull, 0, 9, &pose);
         assert_eq!(&f[0..3], &[MAGIC, 5, 9]);
         assert_eq!(&f[3..7], &1.0f32.to_le_bytes());
         assert_eq!(&f[7..11], &2.0f32.to_le_bytes());
@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn encode_reply_ors_flags_into_status() {
         let flags = BATTERY_LOW_FLAG | ODOMETRY_NOT_READY_FLAG | RESTARTED_FLAG;
-        let f = encode_reply(Status::QueueFull, flags, 1, &RobotPos::default());
+        let f = encode_reply(Status::QueueFull, flags, 1, &RobotPose::default());
         assert_eq!(f[1], 0xE0 | Status::QueueFull as u8);
         assert_eq!(f[1] & 0x1F, Status::QueueFull as u8);
         assert_eq!(f[15], crc8(&f[..15]));
@@ -218,7 +218,7 @@ mod tests {
         );
         assert_eq!(
             MOTION.try_receive(),
-            Ok(MotionCommand::TargetPos {
+            Ok(MotionCommand::TargetPose {
                 x: 10.0,
                 y: -20.0,
                 theta: 0.5

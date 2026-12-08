@@ -9,7 +9,7 @@ pub mod robot_state;
 #[cfg(test)]
 mod tests {
     use crate::control_law::{ControlLoop, ControlParams, motor_duty};
-    use crate::robot_state::{RobotPos, RobotVel, wrap_angle};
+    use crate::robot_state::{RobotPose, RobotVel, wrap_angle};
     use core::f32::consts::{PI, TAU};
     use embassy_time::Duration;
 
@@ -43,13 +43,13 @@ mod tests {
 
     // Pose difference: x/y subtract plainly, theta takes the short way across ±pi (6 - 2pi, not 6)
     #[test]
-    fn robot_pos_sub_takes_shortest_rotation() {
-        let a = RobotPos {
+    fn robot_pose_sub_takes_shortest_rotation() {
+        let a = RobotPose {
             x: 1.0,
             y: 2.0,
             theta: 3.0,
         };
-        let b = RobotPos {
+        let b = RobotPose {
             x: 0.5,
             y: 3.0,
             theta: -3.0,
@@ -90,7 +90,7 @@ mod tests {
 
     fn y_error_command(control: &mut ControlLoop, y: f32, dt: Duration) -> [i16; 3] {
         control.calculate_motor_commands(
-            RobotPos {
+            RobotPose {
                 y,
                 ..Default::default()
             },
@@ -105,7 +105,7 @@ mod tests {
     fn motor_commands_project_error_on_wheels() {
         let cmd = |x, y, theta, heading| {
             unit_loop().calculate_motor_commands(
-                RobotPos { x, y, theta },
+                RobotPose { x, y, theta },
                 RobotVel::default(),
                 heading,
                 Duration::from_ticks(0),
@@ -167,7 +167,7 @@ mod tests {
             ..Default::default()
         };
         let cmd = unit_loop().calculate_motor_commands(
-            RobotPos::default(),
+            RobotPose::default(),
             velocity,
             0.0,
             Duration::from_ticks(0),

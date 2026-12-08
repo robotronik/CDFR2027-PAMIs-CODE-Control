@@ -4,7 +4,7 @@ use super::protocol::{
     decode, encode_ota_reply, encode_reply,
 };
 use crate::board::{Board, SpiPins};
-use crate::motor_control::{MotionCommand, MotionCommandSender, RobotPosReceiver};
+use crate::motor_control::{MotionCommand, MotionCommandSender, RobotPoseReceiver};
 use crate::servo_control::ServoCommandSender;
 use crate::utility::BatteryLowReceiver;
 use embassy_executor::Spawner;
@@ -23,7 +23,7 @@ use log::{debug, warn};
 pub struct BrainCommLinks {
     pub motion: MotionCommandSender,
     pub servo: ServoCommandSender,
-    pub robot_pos: RobotPosReceiver,
+    pub robot_pose: RobotPoseReceiver,
     pub battery_low: BatteryLowReceiver,
 }
 
@@ -38,7 +38,7 @@ struct SpiLink {
 }
 
 // One transaction: arm DMA with `reply`, raise handshake, wait for the Brain to clock it.
-// shortcut: reply is frozen once armed, so pos can be stale if the Brain is slow; re-arm on a timer if that matters
+// shortcut: reply is frozen once armed, so pose can be stale if the Brain is slow; re-arm on a timer if that matters
 async fn exchange(
     link: SpiLink,
     reply: &Frame,
@@ -140,9 +140,9 @@ async fn run_brain_comm(
     let mut restarted = Board::restarted_by_software();
     let mut last_valid = Instant::now();
     loop {
-        // The pos watch stays empty until MotorControl's first OTOS read
-        let pos = links.robot_pos.try_get();
-        let mut flags = if pos.is_none() {
+        // The pose watch stays empty until MotorControl's first OTOS read
+        let pose = links.robot_pose.try_get();
+        let mut flags = if pose.is_none() {
             ODOMETRY_NOT_READY_FLAG
         } else {
             0
@@ -155,7 +155,7 @@ async fn run_brain_comm(
         }
         let reply = match ota.progress() {
             Some((position, size)) => encode_ota_reply(status, flags, seq, position, size),
-            None => encode_reply(status, flags, seq, &pos.unwrap_or_default()),
+            None => encode_reply(status, flags, seq, &pose.unwrap_or_default()),
         };
         let (next_link, request) = exchange(link, &reply, &links.motion, last_valid).await;
         link = next_link;

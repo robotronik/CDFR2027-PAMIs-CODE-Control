@@ -22,21 +22,21 @@ mod tests {
     use pami_control::brain_comm::{
         BrainCommLinks, FRAME_LEN, Frame, MAGIC, Ota, OtaRequest, Status, crc8, handle, trial_boot,
     };
-    use pami_control::motor_control::{MotionCommand, MotionCommandChannel, RobotPosWatch};
+    use pami_control::motor_control::{MotionCommand, MotionCommandChannel, RobotPoseWatch};
     use pami_control::servo_control::ServoCommandChannel;
     use pami_control::utility::BatteryLowWatch;
 
     // The board resets between tests, so every test gets fresh inboxes
     static MOTION: MotionCommandChannel = Channel::new();
     static SERVO: ServoCommandChannel = Channel::new();
-    static POS: RobotPosWatch = Watch::new();
+    static POSE: RobotPoseWatch = Watch::new();
     static BATTERY_LOW: BatteryLowWatch = Watch::new();
 
     fn links() -> BrainCommLinks {
         BrainCommLinks {
             motion: MOTION.sender(),
             servo: SERVO.sender(),
-            robot_pos: POS.receiver().unwrap(),
+            robot_pose: POSE.receiver().unwrap(),
             battery_low: BATTERY_LOW.receiver().unwrap(),
         }
     }
@@ -229,7 +229,7 @@ mod tests {
         assert_eq!(after_pending, OtaImageState::Valid);
     }
 
-    // Nop, Stop, TargetPos and SetServo each cancel a transfer, so a rebooted Brain gets pose replies
+    // Nop, Stop, TargetPose and SetServo each cancel a transfer, so a rebooted Brain gets pose replies
     #[test]
     fn non_ota_request_cancels_transfer(flash: FLASH<'static>) {
         let mut check = check_flash();
