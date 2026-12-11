@@ -1,5 +1,6 @@
 use super::control_law::{FULL_DUTY, motor_duty};
 use crate::board::DcMotorPins;
+use crate::debug::DEBUG_ENABLE_MOTORS;
 use esp_hal::mcpwm::operator::{Operator, PwmPin, PwmPinConfig};
 use esp_hal::mcpwm::timer::{PwmWorkingMode, Timer};
 use esp_hal::mcpwm::{McPwm, PeripheralClockConfig};
@@ -52,6 +53,9 @@ impl Motors {
     }
 
     fn set_duties(&mut self, [duty0, duty1, duty2]: [(u16, u16); 3]) {
+        if !DEBUG_ENABLE_MOTORS {
+            return;
+        }
         set_duty(&mut self.pwm0, duty0);
         set_duty(&mut self.pwm1, duty1);
         set_duty(&mut self.pwm2, duty2);

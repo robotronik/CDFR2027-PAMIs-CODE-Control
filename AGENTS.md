@@ -44,5 +44,6 @@ makes a USB flash win over an OTA image.
 
 ## Working rules
 
+- `DEBUG_ENABLE_*` in `debug.rs` turn components off. Never commit one set to `false`.
 - Commit straight to `master` as `(type:) summary`. Don't commit `.claude/`.
 - Prefer the codebase-memory-mcp graph over reading files (`search_graph`, `trace_path`, `get_code_snippet`).
