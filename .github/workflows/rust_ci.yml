@@ -24,6 +24,8 @@ jobs:
         uses: esp-rs/xtensa-toolchain@v1.5
         with:
           default: true
+          # shortcut: esp-hal 1.2 does not link with Rust 1.100, unpin when upgrading to esp-hal 1.3
+          version: 1.97.0.0
           buildtargets: esp32s3
           ldproxy: false
       - name: Enable caching
