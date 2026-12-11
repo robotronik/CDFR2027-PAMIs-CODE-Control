@@ -9,7 +9,7 @@ esp_bootloader_esp_idf::esp_app_desc!();
 #[embedded_test::tests(executor = esp_rtos::embassy::Executor::new())]
 mod tests {
     use pami_control::servo_control::servo_duty;
-    use pami_control::utility::battery_low;
+    use pami_control::utility::is_battery_low;
 
     // Started like main.rs so hardware tests can be added to this suite
     #[init]
@@ -33,9 +33,9 @@ mod tests {
     // Goes low below 7000 mV, only recovers at 7200 mV or more
     #[test]
     fn battery_low_has_hysteresis() {
-        assert!(!battery_low(false, 7000));
-        assert!(battery_low(false, 6999));
-        assert!(battery_low(true, 7199));
-        assert!(!battery_low(true, 7200));
+        assert!(!is_battery_low(false, 7000));
+        assert!(is_battery_low(false, 6999));
+        assert!(is_battery_low(true, 7199));
+        assert!(!is_battery_low(true, 7200));
     }
 }

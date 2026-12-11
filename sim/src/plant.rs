@@ -1,4 +1,4 @@
-use crate::control_law::{PWM_PERIOD, WHEEL_ANGLES};
+use crate::control_law::{FULL_DUTY, WHEEL_ANGLES};
 use crate::robot_state::{RobotPose, RobotVel};
 
 pub struct Plant {
@@ -43,7 +43,7 @@ impl Plant {
         self.pose.y += vel.vy * dt;
         self.pose.theta += vel.omega * dt;
         for (speed, command) in self.wheel_speeds.iter_mut().zip(commands) {
-            let u = command as f32 / PWM_PERIOD as f32;
+            let u = command as f32 / FULL_DUTY as f32;
             let u_eff = if u.abs() < self.deadband { 0.0 } else { u };
             *speed += (u_eff * self.max_speed - *speed) / self.tau * dt;
         }
@@ -82,7 +82,7 @@ mod tests {
             ki: 0.0,
             kd: 0.0,
             // Duty then equals wheel speed in mm/s
-            max_wheel_speed: PWM_PERIOD as f32,
+            max_wheel_speed: FULL_DUTY as f32,
             ..ControlParams::DEFAULT
         };
         let error = RobotPose {

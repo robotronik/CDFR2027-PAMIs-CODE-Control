@@ -5,8 +5,8 @@ use libm::{cosf, roundf, sinf};
 
 pub const CONTROL_PERIOD: Duration = Duration::from_millis(10);
 
-// Timer counts 0..PWM_PERIOD-1, so a timestamp of PWM_PERIOD is 100 % duty
-pub const PWM_PERIOD: u16 = 1000;
+// PWM timer period: it counts 0..FULL_DUTY-1, so a timestamp of FULL_DUTY is 100 % duty
+pub const FULL_DUTY: u16 = 1000;
 
 // PID per world axis (x, y, theta), then projected onto the three omni wheels
 #[derive(Clone, Copy, Debug)]
@@ -37,9 +37,9 @@ impl ControlParams {
 }
 
 // Integral reset beyond this error so long moves don't wind up, in mm
-pub const INTEGRAL_ZONE: f32 = 50.0;
+pub const INTEGRAL_ZONE_MM: f32 = 50.0;
 // Smaller errors count as zero so the motors don't jitter while holding, in mm
-pub const DEADZONE: f32 = 1.0;
+pub const DEADZONE_MM: f32 = 1.0;
 
 // Motor i sits at this angle in the robot frame, CCW from the robot x axis (TODO: check order and spin sign)
 pub const WHEEL_ANGLES: [f32; 3] = [0.0, 2.0 * PI / 3.0, 4.0 * PI / 3.0];
@@ -77,12 +77,12 @@ impl ControlLoop {
         let wheel_distance = self.params.wheel_distance;
 
         // Theta scaled to wheel travel so one set of gains fits all three axes
-        let position_error = [error.x, error.y, error.theta * wheel_distance].map(zero_in_deadzone);
+        let position_error = [error.x, error.y, error.theta * wheel_distance].map(apply_deadzone);
         let velocity_error = [-velocity.vx, -velocity.vy, -velocity.omega * wheel_distance];
 
         let axis_command = self.axis_commands(position_error, velocity_error, dt_s);
         let wheel_commands = self.wheel_commands(axis_command, current_heading);
-        scale_to_saturation(wheel_commands)
+        limit_keeping_direction(wheel_commands)
     }
 
     fn axis_commands(
@@ -100,7 +100,7 @@ impl ControlLoop {
         } = self.params;
         let mut axis_command = [0.0; 3];
         for axis in 0..3 {
-            self.error_integral[axis] = if position_error[axis].abs() < INTEGRAL_ZONE {
+            self.error_integral[axis] = if position_error[axis].abs() < INTEGRAL_ZONE_MM {
                 (self.error_integral[axis] + position_error[axis] * dt_s)
                     .clamp(-integral_limit, integral_limit)
             } else {
@@ -121,26 +121,30 @@ impl ControlLoop {
             let world_angle = wheel_angle + current_heading;
             let wheel_speed =
                 -sinf(world_angle) * x_command + cosf(world_angle) * y_command + rotation_command;
-            wheel_speed / max_wheel_speed * PWM_PERIOD as f32
+            wheel_speed / max_wheel_speed * FULL_DUTY as f32
         })
     }
 }
 
-fn zero_in_deadzone(error: f32) -> f32 {
-    if error.abs() < DEADZONE { 0.0 } else { error }
+fn apply_deadzone(error: f32) -> f32 {
+    if error.abs() < DEADZONE_MM {
+        0.0
+    } else {
+        error
+    }
 }
 
 // Scale all wheels together when one saturates, so the direction is kept
-fn scale_to_saturation(wheel_commands: [f32; 3]) -> [i16; 3] {
+fn limit_keeping_direction(wheel_commands: [f32; 3]) -> [i16; 3] {
     let largest = wheel_commands
         .iter()
         .fold(0.0f32, |acc, command| acc.max(command.abs()));
-    let scale = (PWM_PERIOD as f32 / largest).min(1.0);
+    let scale = (FULL_DUTY as f32 / largest).min(1.0);
     wheel_commands.map(|command| roundf(command * scale) as i16)
 }
 
 // DRV8871 sign-magnitude: (IN1, IN2) duty, PWM on IN1 forward, on IN2 backward
 pub fn motor_duty(command: i16) -> (u16, u16) {
-    let duty = command.unsigned_abs().min(PWM_PERIOD);
+    let duty = command.unsigned_abs().min(FULL_DUTY);
     if command >= 0 { (duty, 0) } else { (0, duty) }
 }

@@ -37,7 +37,7 @@ const MM_S_PER_LSB: f32 = 5_000.0 / 32768.0;
 const RAD_S_PER_LSB: f32 = 2000.0 * PI / 180.0 / 32768.0;
 
 // World frame: x forward and y left at reset, theta counter-clockwise; the table frame once SetPose wrote it
-pub fn decode_pose(raw: &[u8; 12]) -> (RobotPose, RobotVel) {
+pub fn decode_pose_and_velocity(raw: &[u8; 12]) -> (RobotPose, RobotVel) {
     let at = |i: usize| i16::from_le_bytes([raw[i], raw[i + 1]]) as f32;
     let pose = RobotPose {
         x: at(0) * MM_PER_LSB,
@@ -52,7 +52,7 @@ pub fn decode_pose(raw: &[u8; 12]) -> (RobotPose, RobotVel) {
     (pose, vel)
 }
 
-// Inverse of decode_pose for the three position registers; the float to i16 cast saturates
+// Inverse of decode_pose_and_velocity for the three position registers; the float to i16 cast saturates
 pub fn encode_pose(pose: &RobotPose) -> [u8; 6] {
     let values = [
         pose.x / MM_PER_LSB,
@@ -100,7 +100,7 @@ impl Otos {
             }
             Timer::after_millis(INIT_RETRY_MS).await;
         }
-        if Board::restarted_by_software() {
+        if Board::was_restarted_by_software() {
             info!("OTOS: software restart, keeping the current pose");
             return;
         }
@@ -126,13 +126,13 @@ impl Otos {
         self.write_reg(REG_RESET, RESET_TRACKING).await
     }
 
-    pub async fn read_pose(&mut self) -> Result<(RobotPose, RobotVel), Error> {
+    pub async fn read_pose_and_velocity(&mut self) -> Result<(RobotPose, RobotVel), Error> {
         let mut raw = [0u8; 12];
         let read = self
             .i2c
             .write_read_async(ADDRESS, &[REG_POSITION], &mut raw);
         within_timeout(read).await?;
-        Ok(decode_pose(&raw))
+        Ok(decode_pose_and_velocity(&raw))
     }
 
     // The OTOS applies it only once all six position bytes are written, so one write carries them all

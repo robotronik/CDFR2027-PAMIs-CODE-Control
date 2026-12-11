@@ -28,6 +28,8 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
+const LED_BLINK_MS: u64 = 500;
+
 static STACK_CORE_1: ConstStaticCell<Stack<8192>> = ConstStaticCell::new(Stack::new());
 static EXECUTOR_CORE_1: StaticCell<esp_rtos::embassy::Executor> = StaticCell::new();
 
@@ -46,7 +48,8 @@ async fn main(spawner: Spawner) -> ! {
     let board = Board::init();
     // The only FlashStorage: one created after a flash write reads the flash size as 0
     let mut flash = FlashStorage::new(board.peripherals.flash).multicore_auto_park();
-    if trial_boot(&mut flash) {
+    let has_rolled_back = trial_boot(&mut flash);
+    if has_rolled_back {
         software_reset();
     }
 
@@ -73,7 +76,7 @@ async fn main(spawner: Spawner) -> ! {
         },
     );
 
-    LedTask::spawn(&spawner, board.status_led, 500);
+    LedTask::spawn(&spawner, board.status_led, LED_BLINK_MS);
     ButtonTask::spawn(&spawner, board.boot_button);
     BatteryTask::spawn(
         &spawner,

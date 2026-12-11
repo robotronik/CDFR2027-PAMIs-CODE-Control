@@ -10,7 +10,7 @@ esp_bootloader_esp_idf::esp_app_desc!();
 mod tests {
     use core::f32::consts::PI;
     use pami_control::board::Board;
-    use pami_control::motor_control::{Otos, RobotPose, decode_pose, encode_pose};
+    use pami_control::motor_control::{Otos, RobotPose, decode_pose_and_velocity, encode_pose};
 
     fn assert_close(actual: f32, expected: f32) {
         assert!(
@@ -37,7 +37,7 @@ mod tests {
 
     #[test]
     fn decode_pose_zero() {
-        let (pose, vel) = decode_pose(&[0; 12]);
+        let (pose, vel) = decode_pose_and_velocity(&[0; 12]);
         assert_eq!(
             (pose.x, pose.y, pose.theta, vel.vx, vel.vy, vel.omega),
             (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
@@ -47,7 +47,7 @@ mod tests {
     // Most negative raw values decode to the sensor limits: -10 m, -pi, -5 m/s, -2000 °/s
     #[test]
     fn decode_pose_full_scale() {
-        let (pose, vel) = decode_pose(&raw([i16::MIN; 6]));
+        let (pose, vel) = decode_pose_and_velocity(&raw([i16::MIN; 6]));
         assert_close(pose.x, -10_000.0);
         assert_close(pose.y, -10_000.0);
         assert_close(pose.theta, -PI);
@@ -59,7 +59,7 @@ mod tests {
     #[test]
     fn decode_pose_field_order_and_sign() {
         // 1 m, -0.5 m, +90°, 1 m/s, -1 m/s, -180 °/s
-        let (pose, vel) = decode_pose(&raw([3277, -1638, 16384, 6554, -6554, -2949]));
+        let (pose, vel) = decode_pose_and_velocity(&raw([3277, -1638, 16384, 6554, -6554, -2949]));
         assert!((pose.x - 1000.0).abs() < 0.5);
         assert!((pose.y + 500.0).abs() < 0.5);
         assert_close(pose.theta, PI / 2.0);
@@ -77,7 +77,7 @@ mod tests {
             y: 1000.0,
             theta: 3.0 * PI / 2.0,
         }));
-        let (pose, _) = decode_pose(&raw);
+        let (pose, _) = decode_pose_and_velocity(&raw);
         assert!((pose.x + 1500.0).abs() < 0.5);
         assert!((pose.y - 1000.0).abs() < 0.5);
         assert_close(pose.theta, -PI / 2.0);
@@ -89,7 +89,10 @@ mod tests {
     async fn otos_init_then_read_near_origin(board: Board) {
         let mut otos = Otos::new(board.i2c, board.peripherals.i2c0);
         otos.init().await;
-        let (pose, _) = otos.read_pose().await.expect("OTOS read failed");
+        let (pose, _) = otos
+            .read_pose_and_velocity()
+            .await
+            .expect("OTOS read failed");
         assert!(
             pose.x.abs() < 5.0 && pose.y.abs() < 5.0 && pose.theta.abs() < 0.02,
             "{:?}",
@@ -111,7 +114,10 @@ mod tests {
         otos.set_pose(&set).await.expect("OTOS write failed");
         // The OTOS applies a host write on its next loop
         embassy_time::Timer::after_millis(20).await;
-        let (pose, _) = otos.read_pose().await.expect("OTOS read failed");
+        let (pose, _) = otos
+            .read_pose_and_velocity()
+            .await
+            .expect("OTOS read failed");
         assert!(
             (pose.x - set.x).abs() < 5.0
                 && (pose.y - set.y).abs() < 5.0

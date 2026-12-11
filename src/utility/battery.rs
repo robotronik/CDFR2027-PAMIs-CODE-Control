@@ -21,7 +21,7 @@ pub type BatteryLowSender =
 pub type BatteryLowReceiver =
     watch::Receiver<'static, CriticalSectionRawMutex, bool, BATTERY_LOW_RECEIVERS>;
 
-pub fn battery_low(was_low: bool, battery_mv: u32) -> bool {
+pub fn is_battery_low(was_low: bool, battery_mv: u32) -> bool {
     battery_mv < if was_low { RECOVERED_MV } else { LOW_MV }
 }
 
@@ -36,7 +36,7 @@ async fn run_battery_monitor(
         config.enable_pin_with_cal::<_, AdcCalCurve<ADC1>>(battery_pin, Attenuation::_11dB);
     let mut adc = Adc::new(adc1, config).into_async();
 
-    let mut low = false;
+    let mut was_low = false;
     let mut ticker = Ticker::every(PERIOD);
     loop {
         let mut pin_mv = 0;
@@ -46,14 +46,14 @@ async fn run_battery_monitor(
         let battery_mv = pin_mv / SAMPLES * DIVIDER;
         debug!("Battery: {} mV", battery_mv);
 
-        let now_low = battery_low(low, battery_mv);
-        match (low, now_low) {
+        let is_low = is_battery_low(was_low, battery_mv);
+        match (was_low, is_low) {
             (false, true) => warn!("Battery low: {} mV", battery_mv),
             (true, false) => info!("Battery recovered: {} mV", battery_mv),
             _ => {}
         }
-        low = now_low;
-        low_sender.send(low);
+        low_sender.send(is_low);
+        was_low = is_low;
 
         ticker.next().await;
     }

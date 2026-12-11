@@ -1,4 +1,4 @@
-use super::control_law::{CONTROL_PERIOD, ControlLoop, PWM_PERIOD, motor_duty};
+use super::control_law::{CONTROL_PERIOD, ControlLoop, FULL_DUTY, motor_duty};
 use super::motor_commands::{MotionCommand, MotionCommandReceiver};
 use super::otos::Otos;
 use super::robot_state::{RobotPose, RobotPoseSender, RobotVel};
@@ -17,7 +17,7 @@ const PWM_FREQ: Rate = Rate::from_khz(20);
 type Duties = [(u16, u16); 3];
 
 // Both inputs high = DRV8871 brake (both low would coast)
-const BRAKE: Duties = [(PWM_PERIOD, PWM_PERIOD); 3];
+const BRAKE: Duties = [(FULL_DUTY, FULL_DUTY); 3];
 
 struct MotionState {
     target_pose: RobotPose,
@@ -94,7 +94,7 @@ async fn read_pose_or_brake(
     set_duties: &mut impl FnMut(Duties),
     pose_sender: &RobotPoseSender,
 ) -> Option<(RobotPose, RobotVel)> {
-    match otos.read_pose().await {
+    match otos.read_pose_and_velocity().await {
         Ok(reading) => {
             if !*otos_ok {
                 info!("MotorControl: OTOS reads recovered");
@@ -152,7 +152,7 @@ async fn run_motor_control(
     );
 
     let timer_cfg = clock_cfg
-        .timer_clock_with_frequency(PWM_PERIOD - 1, PwmWorkingMode::Increase, PWM_FREQ)
+        .timer_clock_with_frequency(FULL_DUTY - 1, PwmWorkingMode::Increase, PWM_FREQ)
         .unwrap();
     mcpwm.timer0.start(timer_cfg);
 

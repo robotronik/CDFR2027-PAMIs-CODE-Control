@@ -15,7 +15,7 @@ mod tests {
     use pami_control::brain_comm::{
         BATTERY_LOW_FLAG, BrainCommLinks, FRAME_LEN, Frame, MAGIC, ODOMETRY_NOT_READY_FLAG, Ota,
         OtaRequest, RESTARTED_FLAG, Request, Status, crc8, decode, encode_ota_reply, encode_reply,
-        handle, reply_flags,
+        handle_frame, reply_flags,
     };
     use pami_control::motor_control::{
         MotionCommand, MotionCommandChannel, RobotPose, RobotPoseWatch,
@@ -211,7 +211,7 @@ mod tests {
     fn handle_nop_queues_nothing(flash: FLASH<'static>) {
         let mut ota = ota(flash);
         assert_eq!(
-            handle(&frame(0x00, 3, &[]), &links(), &mut ota),
+            handle_frame(&frame(0x00, 3, &[]), &links(), &mut ota),
             Status::Ack
         );
         assert!(MOTION.is_empty() && SERVO.is_empty());
@@ -221,11 +221,14 @@ mod tests {
     fn handle_routes_motion_commands(flash: FLASH<'static>) {
         let mut ota = ota(flash);
         let links = links();
-        assert_eq!(handle(&frame(0x01, 4, &[]), &links, &mut ota), Status::Ack);
+        assert_eq!(
+            handle_frame(&frame(0x01, 4, &[]), &links, &mut ota),
+            Status::Ack
+        );
         assert_eq!(MOTION.try_receive(), Ok(MotionCommand::Stop));
 
         assert_eq!(
-            handle(&frame(0x02, 5, &f32s([10.0, -20.0, 0.5])), &links, &mut ota),
+            handle_frame(&frame(0x02, 5, &f32s([10.0, -20.0, 0.5])), &links, &mut ota),
             Status::Ack
         );
         assert_eq!(
@@ -243,7 +246,7 @@ mod tests {
     fn handle_routes_servo_commands(flash: FLASH<'static>) {
         let mut ota = ota(flash);
         assert_eq!(
-            handle(&frame(0x03, 6, &[2, 45]), &links(), &mut ota),
+            handle_frame(&frame(0x03, 6, &[2, 45]), &links(), &mut ota),
             Status::Ack
         );
         assert_eq!(
@@ -261,7 +264,7 @@ mod tests {
         let mut ota = ota(flash);
         let mut f = frame(0x01, 7, &[]);
         f[15] ^= 0xFF;
-        assert_eq!(handle(&f, &links(), &mut ota), Status::BadCrc);
+        assert_eq!(handle_frame(&f, &links(), &mut ota), Status::BadCrc);
         assert!(MOTION.is_empty());
     }
 
@@ -274,11 +277,11 @@ mod tests {
         }
         let links = links();
         assert_eq!(
-            handle(&frame(0x01, 8, &[]), &links, &mut ota),
+            handle_frame(&frame(0x01, 8, &[]), &links, &mut ota),
             Status::QueueFull
         );
         assert_eq!(
-            handle(&frame(0x03, 9, &[0, 90]), &links, &mut ota),
+            handle_frame(&frame(0x03, 9, &[0, 90]), &links, &mut ota),
             Status::Ack
         );
     }

@@ -1,6 +1,6 @@
 use super::ota::Ota;
 use super::protocol::{
-    FRAME_LEN, Frame, Request, Status, decode, encode_ota_reply, encode_reply, reply_flags,
+    FRAME_LEN, Frame, Request, SEQ_AT, Status, decode, encode_ota_reply, encode_reply, reply_flags,
 };
 use crate::board::{Board, SpiPins};
 use crate::motor_control::{MotionCommand, MotionCommandSender, RobotPoseReceiver};
@@ -96,15 +96,15 @@ async fn exchange(
     )
 }
 
-pub fn handle(frame: &Frame, links: &BrainCommLinks, ota: &mut Ota) -> Status {
+pub fn handle_frame(frame: &Frame, links: &BrainCommLinks, ota: &mut Ota) -> Status {
     let request = match decode(frame) {
         Ok(request) => request,
         Err(err) => {
-            warn!("BrainComm: seq {} rejected: {:?}", frame[2], err);
+            warn!("BrainComm: seq {} rejected: {:?}", frame[SEQ_AT], err);
             return err;
         }
     };
-    debug!("BrainComm: seq {} {:?}", frame[2], request);
+    debug!("BrainComm: seq {} {:?}", frame[SEQ_AT], request);
     let sent = match request {
         Request::Ota(request) => return ota.handle(request, &links.motion),
         Request::Nop => true,
@@ -167,7 +167,7 @@ async fn run_brain_comm(
 
     let (mut seq, mut status) = (0, Status::Ack);
     // Cleared once a valid frame shows the Brain clocked a reply carrying it
-    let mut restarted = Board::restarted_by_software();
+    let mut restarted = Board::was_restarted_by_software();
     let mut last_valid = Instant::now();
     loop {
         let reply = build_reply(&mut links, &ota, status, seq, restarted);
@@ -177,8 +177,8 @@ async fn run_brain_comm(
         if ota.reset_pending() {
             software_reset();
         }
-        status = handle(&request, &links, &mut ota);
-        seq = request[2];
+        status = handle_frame(&request, &links, &mut ota);
+        seq = request[SEQ_AT];
         let valid = !matches!(status, Status::BadMagic | Status::BadCrc);
         restarted &= !valid;
         if valid {

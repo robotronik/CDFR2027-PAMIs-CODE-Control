@@ -1,4 +1,4 @@
-use crate::control_law::{PWM_PERIOD, WHEEL_ANGLES};
+use crate::control_law::{FULL_DUTY, WHEEL_ANGLES};
 use crate::metrics::AxisMetrics;
 use crate::robot_state::{RobotPose, wrap_angle};
 use crate::{
@@ -12,7 +12,7 @@ use std::ops::RangeInclusive;
 
 const ROBOT_RADIUS: f64 = 60.0;
 // A full-duty command draws a 200 mm arrow
-const COMMAND_ARROW_MM: f64 = 200.0 / PWM_PERIOD as f64;
+const COMMAND_ARROW_MM: f64 = 200.0 / FULL_DUTY as f64;
 // The velocity arrow shows where the robot will be in 0.3 s
 const VELOCITY_ARROW_S: f64 = 0.3;
 // Arrow head size, in screen points
@@ -244,7 +244,7 @@ impl App {
                     let wheel = at(phi);
                     let length = s.commands[i] as f64 * COMMAND_ARROW_MM;
                     let tip = [wheel[0] - length * phi.sin(), wheel[1] + length * phi.cos()];
-                    let color = if s.commands[i].unsigned_abs() >= PWM_PERIOD {
+                    let color = if s.commands[i].unsigned_abs() >= FULL_DUTY {
                         SATURATED
                     } else {
                         WHEEL_COLORS[i]
@@ -311,7 +311,7 @@ impl App {
                         .color(*color),
                 );
             }
-            let limit = PWM_PERIOD as f64;
+            let limit = FULL_DUTY as f64;
             plot.hline(HLine::new("saturation", limit).color(SATURATED));
             plot.hline(HLine::new("saturation", -limit).color(SATURATED));
             plot.vline(cursor);

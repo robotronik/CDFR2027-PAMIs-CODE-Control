@@ -8,7 +8,7 @@ mod plant;
 #[path = "../../src/motor_control/robot_state.rs"]
 mod robot_state;
 
-use control_law::{CONTROL_PERIOD, ControlLoop, ControlParams, PWM_PERIOD};
+use control_law::{CONTROL_PERIOD, ControlLoop, ControlParams, FULL_DUTY};
 use metrics::AxisMetrics;
 use plant::Plant;
 use robot_state::{RobotPose, RobotVel};
@@ -194,7 +194,7 @@ fn axis_metrics(cfg: &SimConfig, samples: &[Sample]) -> [AxisMetrics; 3] {
 fn saturation_pct(samples: &[Sample]) -> f32 {
     let saturated = samples
         .iter()
-        .filter(|s| s.commands.iter().any(|c| c.unsigned_abs() >= PWM_PERIOD))
+        .filter(|s| s.commands.iter().any(|c| c.unsigned_abs() >= FULL_DUTY))
         .count();
     100.0 * saturated as f32 / samples.len() as f32
 }

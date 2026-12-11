@@ -10,6 +10,14 @@ pub const OTA_DATA_BYTES: usize = 8;
 
 pub type Frame = [u8; FRAME_LEN];
 
+// Byte positions in a frame: byte 1 is the opcode in a request, the status in a reply
+const MAGIC_AT: usize = 0;
+const OPCODE_AT: usize = 1;
+const STATUS_AT: usize = 1;
+pub const SEQ_AT: usize = 2;
+const DATA_AT: usize = 3;
+const CRC_AT: usize = FRAME_LEN - 1;
+
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Status {
@@ -47,14 +55,16 @@ pub enum OtaRequest {
     },
 }
 
-// CRC-8/SMBUS: poly 0x07, init 0x00
+// CRC-8/SMBUS, init 0x00
+const CRC8_POLY: u8 = 0x07;
+
 pub fn crc8(bytes: &[u8]) -> u8 {
     let mut crc = 0u8;
     for &byte in bytes {
         crc ^= byte;
         for _ in 0..8 {
             crc = if crc & 0x80 != 0 {
-                (crc << 1) ^ 0x07
+                (crc << 1) ^ CRC8_POLY
             } else {
                 crc << 1
             };
@@ -75,19 +85,18 @@ mod opcode {
     pub const SET_POSE: u8 = 0x08;
 }
 
-const CRC_AT: usize = FRAME_LEN - 1;
 const MAX_SERVO_ANGLE_DEG: u8 = 180;
 
 // Errors are checked in order and only the first is reported
 pub fn decode(frame: &Frame) -> Result<Request, Status> {
-    if frame[0] != MAGIC {
+    if frame[MAGIC_AT] != MAGIC {
         return Err(Status::BadMagic);
     }
     if crc8(&frame[..CRC_AT]) != frame[CRC_AT] {
         return Err(Status::BadCrc);
     }
-    let data = &frame[3..CRC_AT];
-    match frame[1] {
+    let data = &frame[DATA_AT..CRC_AT];
+    match frame[OPCODE_AT] {
         opcode::NOP => Ok(Request::Nop),
         opcode::STOP => Ok(Request::Motion(MotionCommand::Stop)),
         opcode::TARGET_POSE => {
@@ -147,46 +156,48 @@ pub const RESTARTED_FLAG: u8 = 0x20;
 pub const ODOMETRY_NOT_READY_FLAG: u8 = 0x40;
 pub const BATTERY_LOW_FLAG: u8 = 0x80;
 
-fn start_reply(status: Status, flags: u8, seq: u8) -> Frame {
+fn reply_header(status: Status, flags: u8, seq: u8) -> Frame {
     let mut frame = [0u8; FRAME_LEN];
-    frame[0] = MAGIC;
-    frame[1] = status as u8 | flags;
-    frame[2] = seq;
+    frame[MAGIC_AT] = MAGIC;
+    frame[STATUS_AT] = status as u8 | flags;
+    frame[SEQ_AT] = seq;
     frame
 }
 
-fn seal(frame: &mut Frame) {
+fn append_crc(frame: &mut Frame) {
     frame[CRC_AT] = crc8(&frame[..CRC_AT]);
 }
 
-pub fn reply_flags(pose_known: bool, battery_low: bool, restarted: bool) -> u8 {
+pub fn reply_flags(is_pose_known: bool, is_battery_low: bool, has_restarted: bool) -> u8 {
     let mut flags = 0;
-    if !pose_known {
+    if !is_pose_known {
         flags |= ODOMETRY_NOT_READY_FLAG;
     }
-    if battery_low {
+    if is_battery_low {
         flags |= BATTERY_LOW_FLAG;
     }
-    if restarted {
+    if has_restarted {
         flags |= RESTARTED_FLAG;
     }
     flags
 }
 
 pub fn encode_reply(status: Status, flags: u8, seq: u8, pose: &RobotPose) -> Frame {
-    let mut frame = start_reply(status, flags, seq);
-    frame[3..7].copy_from_slice(&pose.x.to_le_bytes());
-    frame[7..11].copy_from_slice(&pose.y.to_le_bytes());
-    frame[11..15].copy_from_slice(&pose.theta.to_le_bytes());
-    seal(&mut frame);
+    let mut frame = reply_header(status, flags, seq);
+    let data = &mut frame[DATA_AT..CRC_AT];
+    data[0..4].copy_from_slice(&pose.x.to_le_bytes());
+    data[4..8].copy_from_slice(&pose.y.to_le_bytes());
+    data[8..12].copy_from_slice(&pose.theta.to_le_bytes());
+    append_crc(&mut frame);
     frame
 }
 
 // Reply from OTA_BEGIN until the Control reboots: position and size replace the robot pose
 pub fn encode_ota_reply(status: Status, flags: u8, seq: u8, position: u32, size: u32) -> Frame {
-    let mut frame = start_reply(status, flags, seq);
-    frame[3..7].copy_from_slice(&position.to_le_bytes());
-    frame[7..11].copy_from_slice(&size.to_le_bytes());
-    seal(&mut frame);
+    let mut frame = reply_header(status, flags, seq);
+    let data = &mut frame[DATA_AT..CRC_AT];
+    data[0..4].copy_from_slice(&position.to_le_bytes());
+    data[4..8].copy_from_slice(&size.to_le_bytes());
+    append_crc(&mut frame);
     frame
 }

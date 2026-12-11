@@ -20,7 +20,8 @@ mod tests {
     use esp_hal::rom::crc::crc32_le;
     use esp_storage::FlashStorage;
     use pami_control::brain_comm::{
-        BrainCommLinks, FRAME_LEN, Frame, MAGIC, Ota, OtaRequest, Status, crc8, handle, trial_boot,
+        BrainCommLinks, FRAME_LEN, Frame, MAGIC, Ota, OtaRequest, Status, crc8, handle_frame,
+        trial_boot,
     };
     use pami_control::motor_control::{MotionCommand, MotionCommandChannel, RobotPoseWatch};
     use pami_control::servo_control::ServoCommandChannel;
@@ -241,10 +242,10 @@ mod tests {
         let mut progress = [Some((0, 0)); 4];
         for (i, (opcode, data)) in requests.into_iter().enumerate() {
             assert_eq!(
-                handle(&frame(0x04, &64u32.to_le_bytes()), &links, &mut ota),
+                handle_frame(&frame(0x04, &64u32.to_le_bytes()), &links, &mut ota),
                 Status::Ack
             );
-            statuses[i] = handle(&frame(opcode, data), &links, &mut ota);
+            statuses[i] = handle_frame(&frame(opcode, data), &links, &mut ota);
             progress[i] = ota.progress();
             MOTION.clear();
         }

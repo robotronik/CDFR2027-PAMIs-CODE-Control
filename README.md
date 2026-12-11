@@ -62,7 +62,7 @@ cargo hil --test math --test protocol --test board --test ota
 ```
 `ota` writes the ota_1 slot and otadata, then resets otadata so the board keeps booting ota_0.
 A probe-rs reset looks like a panic restart to the firmware, which then keeps the OTOS pose
-(see `Board::restarted_by_software`). Power-cycle the board if `otos_init_then_read_near_origin` fails.
+(see `Board::was_restarted_by_software`). Power-cycle the board if `otos_init_then_read_near_origin` fails.
 
 ### Simulator
 

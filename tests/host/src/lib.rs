@@ -74,7 +74,7 @@ mod tests {
         assert_eq!(motor_duty(i16::MIN), (0, 1000));
     }
 
-    // Round gains, and max wheel speed = PWM_PERIOD so duty equals wheel speed in mm/s
+    // Round gains, and max wheel speed = FULL_DUTY so duty equals wheel speed in mm/s
     fn unit_loop() -> ControlLoop {
         let mut control = ControlLoop::default();
         control.params = ControlParams {
@@ -137,7 +137,7 @@ mod tests {
         assert_eq!(cmd, [20, -10, -10]);
     }
 
-    // Outside INTEGRAL_ZONE the integral is reset: a 100 mm error for 20 s gives P alone
+    // Outside INTEGRAL_ZONE_MM the integral is reset: a 100 mm error for 20 s gives P alone
     #[test]
     fn motor_commands_skip_integral_far_from_target() {
         let mut control = unit_loop();
@@ -146,7 +146,7 @@ mod tests {
         assert_eq!(cmd, [100, -50, -50]);
     }
 
-    // Inside DEADZONE the error counts as zero and the integral is held, not grown
+    // Inside DEADZONE_MM the error counts as zero and the integral is held, not grown
     #[test]
     fn motor_commands_ignore_tiny_errors() {
         assert_eq!(
