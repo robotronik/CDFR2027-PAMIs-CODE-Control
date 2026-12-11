@@ -26,7 +26,7 @@ makes a USB flash win over an OTA image.
 - **Tasks own their hardware and data** and talk only through the `embassy_sync` channels declared in
   `main.rs`, passed in as endpoints. No other globals. `CriticalSectionRawMutex` across cores.
 - `board.rs` is the single source of truth for pins and peripherals.
-- `motor_control/`: `task.rs` (control loop), `motors.rs` (PWM), `control_law.rs` (PID), `otos.rs` (sensor).
+- `motor_control/`: `motor_control_task.rs` (control loop), `motors.rs` (PWM), `control_law.rs` (PID), `otos.rs` (sensor).
 - `brain_comm/`: `protocol.rs` (frames, no I/O), `communication.rs` (SPI, routing), `ota.rs` (updates, trial boot).
 - The Brain is the SPI master ([wire format](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control/wiki/BrainBoard-SPI-Protocol)).
   It sends `SetPose` at the start signal: poses are in the table frame from then on.
