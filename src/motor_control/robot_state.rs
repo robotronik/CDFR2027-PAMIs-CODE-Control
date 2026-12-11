@@ -3,7 +3,7 @@ use core::ops::Sub;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::watch::{self, Watch};
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RobotPose {
     pub x: f32,
     pub y: f32,

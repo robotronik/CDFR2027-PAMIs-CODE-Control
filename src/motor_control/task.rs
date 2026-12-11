@@ -34,13 +34,13 @@ impl MotionState {
     fn handle_command(&mut self, command: MotionCommand) {
         match command {
             MotionCommand::Stop => self.is_stop_pending = true,
-            MotionCommand::TargetPose { x, y, theta } => {
-                self.target_pose = RobotPose { x, y, theta };
+            MotionCommand::TargetPose(pose) => {
+                self.target_pose = pose;
                 self.is_stop_pending = false;
             }
             // Holds where it is in the new frame, unless a TargetPose follows in the same drain
-            MotionCommand::SetPose { x, y, theta } => {
-                self.pending_pose = Some(RobotPose { x, y, theta });
+            MotionCommand::SetPose(pose) => {
+                self.pending_pose = Some(pose);
                 self.is_stop_pending = true;
             }
         }

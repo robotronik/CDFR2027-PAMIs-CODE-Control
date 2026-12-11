@@ -20,8 +20,8 @@ mod tests {
     use esp_hal::rom::crc::crc32_le;
     use esp_storage::FlashStorage;
     use pami_control::brain_comm::{
-        BrainCommLinks, FRAME_LEN, Frame, MAGIC, Ota, OtaRequest, Status, crc8, handle_frame,
-        trial_boot,
+        BrainCommLinks, FRAME_LEN, Frame, MAGIC, Ota, OtaRequest, OtaTransfer, Status, crc8,
+        handle_frame, trial_boot,
     };
     use pami_control::motor_control::{MotionCommand, MotionCommandChannel, RobotPoseWatch};
     use pami_control::servo_control::ServoCommandChannel;
@@ -64,6 +64,10 @@ mod tests {
 
     fn chunk(offset: u32, mask: u8) -> [u8; 8] {
         core::array::from_fn(|i| ((offset as usize + i) % 251) as u8 ^ mask)
+    }
+
+    fn transfer(position: u32, size: u32) -> Option<OtaTransfer> {
+        Some(OtaTransfer { position, size })
     }
 
     fn begin(ota: &mut Ota, size: u32) -> Status {
@@ -131,7 +135,7 @@ mod tests {
         }
         assert_eq!(ota.progress(), None);
         assert_eq!(begin(&mut ota, 64), Status::Ack);
-        assert_eq!(ota.progress(), Some((0, 64)));
+        assert_eq!(ota.progress(), transfer(0, 64));
         assert_eq!(MOTION.try_receive(), Ok(MotionCommand::Stop));
         reset_otadata(&mut check);
     }
@@ -153,11 +157,11 @@ mod tests {
         assert_eq!(data(&mut ota, 0, 0), Status::BadArgument);
         assert_eq!(begin(&mut ota, 64), Status::Ack);
         assert_eq!(data(&mut ota, 8, 0), Status::Ack);
-        assert_eq!(ota.progress(), Some((0, 64)));
+        assert_eq!(ota.progress(), transfer(0, 64));
         assert_eq!(data(&mut ota, 0, 0), Status::Ack);
-        assert_eq!(ota.progress(), Some((8, 64)));
+        assert_eq!(ota.progress(), transfer(8, 64));
         assert_eq!(data(&mut ota, 0, 0), Status::Ack);
-        assert_eq!(ota.progress(), Some((8, 64)));
+        assert_eq!(ota.progress(), transfer(8, 64));
         reset_otadata(&mut check);
     }
 
@@ -179,12 +183,12 @@ mod tests {
             assert_eq!(data(&mut ota, size - 8, mask), Status::Ack);
             // A stray chunk past the end is ignored
             assert_eq!(data(&mut ota, size, mask), Status::Ack);
-            assert_eq!(ota.progress(), Some((size, size)));
+            assert_eq!(ota.progress(), transfer(size, size));
             assert_eq!(end(&mut ota, image_crc ^ 1), Status::BadArgument);
             // Only the first pass's END has been accepted before
-            assert_eq!(ota.reset_pending(), mask == 0x00);
+            assert_eq!(ota.is_reset_pending(), mask == 0x00);
             assert_eq!(end(&mut ota, image_crc), Status::Ack);
-            assert!(ota.reset_pending());
+            assert!(ota.is_reset_pending());
         }
         let selected = selected(&mut check);
         reset_otadata(&mut check);
@@ -239,7 +243,7 @@ mod tests {
         let requests: [(u8, &[u8]); 4] =
             [(0x00, &[]), (0x01, &[]), (0x02, &[0; 12]), (0x03, &[0, 90])];
         let mut statuses = [Status::BadMagic; 4];
-        let mut progress = [Some((0, 0)); 4];
+        let mut progress = [transfer(0, 0); 4];
         for (i, (opcode, data)) in requests.into_iter().enumerate() {
             assert_eq!(
                 handle_frame(&frame(0x04, &64u32.to_le_bytes()), &links, &mut ota),

@@ -100,8 +100,8 @@ pub fn decode(frame: &Frame) -> Result<Request, Status> {
         opcode::NOP => Ok(Request::Nop),
         opcode::STOP => Ok(Request::Motion(MotionCommand::Stop)),
         opcode::TARGET_POSE => {
-            let (x, y, theta) = decode_pose_args(data)?;
-            Ok(Request::Motion(MotionCommand::TargetPose { x, y, theta }))
+            let pose = read_pose(data)?;
+            Ok(Request::Motion(MotionCommand::TargetPose(pose)))
         }
         opcode::SET_SERVO => decode_servo(data),
         opcode::OTA_BEGIN => Ok(Request::Ota(OtaRequest::Begin {
@@ -119,20 +119,26 @@ pub fn decode(frame: &Frame) -> Result<Request, Status> {
             size: read_u32(data, 4),
         })),
         opcode::SET_POSE => {
-            let (x, y, theta) = decode_pose_args(data)?;
-            Ok(Request::Motion(MotionCommand::SetPose { x, y, theta }))
+            let pose = read_pose(data)?;
+            Ok(Request::Motion(MotionCommand::SetPose(pose)))
         }
         _ => Err(Status::UnknownOpcode),
     }
 }
 
-fn decode_pose_args(data: &[u8]) -> Result<(f32, f32, f32), Status> {
-    Ok((read_f32(data, 0)?, read_f32(data, 4)?, read_f32(data, 8)?))
+fn read_pose(data: &[u8]) -> Result<RobotPose, Status> {
+    Ok(RobotPose {
+        x: read_f32(data, 0)?,
+        y: read_f32(data, 4)?,
+        theta: read_f32(data, 8)?,
+    })
 }
 
 fn decode_servo(data: &[u8]) -> Result<Request, Status> {
     let (id, angle_deg) = (data[0], data[1]);
-    if id as usize >= SERVO_COUNT || angle_deg > MAX_SERVO_ANGLE_DEG {
+    let is_known_servo = (id as usize) < SERVO_COUNT;
+    let is_reachable_angle = angle_deg <= MAX_SERVO_ANGLE_DEG;
+    if !is_known_servo || !is_reachable_angle {
         return Err(Status::BadArgument);
     }
     Ok(Request::Servo(ServoCommand::SetAngle { id, angle_deg }))

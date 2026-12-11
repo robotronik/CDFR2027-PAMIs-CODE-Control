@@ -88,11 +88,11 @@ mod tests {
     fn decode_target_pose() {
         assert_eq!(
             decode(&frame(0x02, 1, &f32s([100.0, -50.5, 1.5]))),
-            Ok(Request::Motion(MotionCommand::TargetPose {
+            Ok(Request::Motion(MotionCommand::TargetPose(RobotPose {
                 x: 100.0,
                 y: -50.5,
                 theta: 1.5
-            }))
+            })))
         );
     }
 
@@ -100,11 +100,11 @@ mod tests {
     fn decode_set_pose() {
         assert_eq!(
             decode(&frame(0x08, 1, &f32s([-1500.0, 1000.0, -1.5]))),
-            Ok(Request::Motion(MotionCommand::SetPose {
+            Ok(Request::Motion(MotionCommand::SetPose(RobotPose {
                 x: -1500.0,
                 y: 1000.0,
                 theta: -1.5
-            }))
+            })))
         );
     }
 
@@ -233,11 +233,11 @@ mod tests {
         );
         assert_eq!(
             MOTION.try_receive(),
-            Ok(MotionCommand::TargetPose {
+            Ok(MotionCommand::TargetPose(RobotPose {
                 x: 10.0,
                 y: -20.0,
                 theta: 0.5
-            })
+            }))
         );
         assert!(SERVO.is_empty());
     }

@@ -10,10 +10,23 @@ use esp_hal::rom::crc::crc32_le;
 use esp_storage::FlashStorage;
 use log::warn;
 
+// Both in bytes; position is where the next chunk goes
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OtaTransfer {
+    pub position: u32,
+    pub size: u32,
+}
+
+impl OtaTransfer {
+    fn is_complete(&self) -> bool {
+        self.position == self.size
+    }
+}
+
 pub struct Ota {
     flash: FlashStorage<'static>,
-    transfer: Option<(u32, u32)>, // (position, size)
-    reset_pending: bool,
+    transfer: Option<OtaTransfer>,
+    is_reset_pending: bool,
 }
 
 impl Ota {
@@ -21,7 +34,7 @@ impl Ota {
         Self {
             flash,
             transfer: None,
-            reset_pending: false,
+            is_reset_pending: false,
         }
     }
 
@@ -37,14 +50,14 @@ impl Ota {
         self.transfer = None;
     }
 
-    // (position, size) while a transfer is open
-    pub fn progress(&self) -> Option<(u32, u32)> {
+    // None while no transfer is open
+    pub fn progress(&self) -> Option<OtaTransfer> {
         self.transfer
     }
 
     // END accepted: reset after the next exchange
-    pub fn reset_pending(&self) -> bool {
-        self.reset_pending
+    pub fn is_reset_pending(&self) -> bool {
+        self.is_reset_pending
     }
 
     fn try_handle(
@@ -54,7 +67,7 @@ impl Ota {
     ) -> Result<Status, Error> {
         match request {
             OtaRequest::Begin { size } => self.begin(size, motion),
-            OtaRequest::Data { offset, bytes } => self.data(offset, bytes),
+            OtaRequest::Data { offset, bytes } => self.write_chunk(offset, bytes),
             OtaRequest::End { crc } => self.end(crc),
             OtaRequest::Confirm { crc, size } => self.confirm(crc, size),
         }
@@ -63,57 +76,62 @@ impl Ota {
     fn begin(&mut self, size: u32, motion: &MotionCommandSender) -> Result<Status, Error> {
         let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
         let mut updater = OtaUpdater::new(&mut self.flash, &mut buffer)?;
-        // OtaUpdater's slot maths underflows on blank otadata (USB flash): select ota_0, the booted slot
-        if updater.selected_partition()? == AppPartitionSubType::Factory {
+        // OtaUpdater's slot maths underflows on blank otadata: select ota_0, the booted slot
+        if is_otadata_blank(&mut updater)? {
             updater
                 .ota_data()?
                 .set_current_app_partition(AppPartitionSubType::Ota0)?;
         }
         let slot_size = updater.next_partition()?.0.partition_size();
         let size_bytes = size as usize;
-        if size == 0 || !size_bytes.is_multiple_of(OTA_DATA_BYTES) || size_bytes > slot_size {
+        let is_whole_chunks = size_bytes.is_multiple_of(OTA_DATA_BYTES);
+        let fits_in_slot = size_bytes <= slot_size;
+        if size == 0 || !is_whole_chunks || !fits_in_slot {
             return Ok(Status::BadArgument);
         }
         // shortcut: flash erases park Core 1 ~45 ms (motors keep their last duty), fine at boot; wait for a stop if pushes ever run mid-match
         if motion.try_send(MotionCommand::Stop).is_err() {
             return Ok(Status::QueueFull);
         }
-        self.transfer = Some((0, size));
+        self.transfer = Some(OtaTransfer { position: 0, size });
         Ok(Status::Ack)
     }
 
-    fn data(&mut self, offset: u32, bytes: [u8; OTA_DATA_BYTES]) -> Result<Status, Error> {
-        let Some((position, size)) = self.transfer else {
+    fn write_chunk(&mut self, offset: u32, bytes: [u8; OTA_DATA_BYTES]) -> Result<Status, Error> {
+        let Some(transfer) = &mut self.transfer else {
             return Ok(Status::BadArgument);
         };
-        if offset != position || position == size {
+        let is_next_chunk = offset == transfer.position;
+        if !is_next_chunk || transfer.is_complete() {
             return Ok(Status::Ack);
         }
         let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
         let mut updater = OtaUpdater::new(&mut self.flash, &mut buffer)?;
         let (mut slot, _) = updater.next_partition()?;
-        if offset.is_multiple_of(FlashStorage::SECTOR_SIZE) {
+        let is_sector_start = offset.is_multiple_of(FlashStorage::SECTOR_SIZE);
+        if is_sector_start {
             slot.erase(offset, offset + FlashStorage::SECTOR_SIZE)?;
         }
         // FlashRegion::write would erase the whole sector again for every 8 bytes
         slot.as_nor_flash()?.write(offset, &bytes)?;
-        self.transfer = Some((position + OTA_DATA_BYTES as u32, size));
+        transfer.position += OTA_DATA_BYTES as u32;
         Ok(Status::Ack)
     }
 
     fn end(&mut self, crc: u32) -> Result<Status, Error> {
-        let Some((_, size)) = self.transfer.filter(|(position, size)| position == size) else {
+        let Some(transfer) = self.transfer.filter(OtaTransfer::is_complete) else {
             return Ok(Status::BadArgument);
         };
         let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
         let mut updater = OtaUpdater::new(&mut self.flash, &mut buffer)?;
-        if crc32(&mut updater.next_partition()?.0, size)? != crc {
+        let (mut slot, _) = updater.next_partition()?;
+        if crc32(&mut slot, transfer.size)? != crc {
             return Ok(Status::BadArgument);
         }
         // shortcut: a power cut between these two writes boots the new image without a trial; revisit if both can be written at once
         updater.activate_next_partition()?;
         updater.set_current_ota_state(OtaImageState::New)?;
-        self.reset_pending = true;
+        self.is_reset_pending = true;
         Ok(Status::Ack)
     }
 
@@ -133,6 +151,11 @@ impl Ota {
         }
         Ok(Status::Ack)
     }
+}
+
+// After a USB flash, which erases otadata
+fn is_otadata_blank(updater: &mut OtaUpdater<'_, 'static>) -> Result<bool, Error> {
+    Ok(updater.selected_partition()? == AppPartitionSubType::Factory)
 }
 
 // CRC32 of the first `size` bytes of `region`
@@ -160,8 +183,8 @@ pub fn trial_boot(flash: &mut FlashStorage<'static>) -> bool {
 fn try_trial_boot(flash: &mut FlashStorage<'static>) -> Result<bool, Error> {
     let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
     let mut updater = OtaUpdater::new(flash, &mut buffer)?;
-    // Blank otadata (USB flash): nothing to check, and the slot maths would underflow
-    if updater.selected_partition()? == AppPartitionSubType::Factory {
+    // Nothing to check, and the slot maths would underflow
+    if is_otadata_blank(&mut updater)? {
         return Ok(false);
     }
     match updater.current_ota_state()? {
