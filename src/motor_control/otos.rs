@@ -88,7 +88,6 @@ impl Otos {
         Self { i2c }
     }
 
-    // Waits for the sensor, calibrates the IMU and zeroes the pose. Robot must stay still.
     // After a panic restart the OTOS kept tracking on its own, so its pose is kept as is.
     // Mounting offset and scale registers keep their 0 defaults: sensor is centered, uncalibrated.
     pub async fn init(&mut self) {

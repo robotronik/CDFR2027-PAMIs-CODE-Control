@@ -13,7 +13,6 @@ const PWM_FREQ: Rate = Rate::from_khz(20);
 const BRAKE: (u16, u16) = (FULL_DUTY, FULL_DUTY);
 
 type Mcpwm = MCPWM0<'static>;
-// The IN1 and IN2 outputs of one motor
 type PwmPins<const MOTOR: u8> = (
     PwmPin<'static, Mcpwm, MOTOR, true>,
     PwmPin<'static, Mcpwm, MOTOR, false>,
@@ -23,7 +22,7 @@ pub struct Motors {
     pwm0: PwmPins<0>,
     pwm1: PwmPins<1>,
     pwm2: PwmPins<2>,
-    // Kept because dropping it releases the PWM clock
+    // Dropping it would release the PWM clock
     _timer: Timer<0, Mcpwm>,
 }
 
@@ -51,7 +50,6 @@ impl Motors {
         }
     }
 
-    // Commands go from -FULL_DUTY (full backward) to FULL_DUTY (full forward)
     pub fn drive(&mut self, commands: [i16; 3]) {
         self.set_duties(commands.map(motor_duty));
     }

@@ -26,7 +26,6 @@ pub struct BrainCommLinks {
     pub battery_low: BatteryLowReceiver,
 }
 
-// No valid frame from the Brain for this long stops the motors
 const BRAIN_TIMEOUT: Duration = Duration::from_millis(500);
 
 const POLL_US: u64 = 100;
@@ -57,8 +56,7 @@ impl SpiLink {
         }
     }
 
-    // One transaction: arm DMA with `reply`, raise handshake, wait for the Brain to clock it.
-    // Takes and gives back the link because the DMA transfer owns the SPI and buffers while it runs.
+    // By value: the DMA transfer owns the SPI and buffers while it runs
     // shortcut: reply is frozen once armed, so pose can be stale if the Brain is slow; re-arm on a timer if that matters
     async fn exchange(
         mut self,
@@ -97,14 +95,12 @@ async fn wait_for_brain(
     while !transfer.is_done() {
         let is_brain_silent = last_valid_frame_at.elapsed() > BRAIN_TIMEOUT;
         if is_brain_silent && !has_sent_stop {
-            // Retried at each poll while the inbox is full
             has_sent_stop = try_stop_motors(motion);
         }
         Timer::after_micros(POLL_US).await;
     }
 }
 
-// True once the Stop is queued
 fn try_stop_motors(motion: &MotionCommandSender) -> bool {
     let is_queued = motion.try_send(MotionCommand::Stop).is_ok();
     if is_queued {
@@ -147,7 +143,6 @@ fn build_reply(
     seq: u8,
     has_restarted: bool,
 ) -> Frame {
-    // The pose watch stays empty until MotorControl's first OTOS read
     let pose = links.robot_pose.try_get();
     let is_pose_known = pose.is_some();
     let is_battery_low = links.battery_low.try_get() == Some(true);

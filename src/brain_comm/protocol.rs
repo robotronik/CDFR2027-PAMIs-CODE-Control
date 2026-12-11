@@ -5,7 +5,6 @@ use crate::servo_control::{SERVO_COUNT, ServoCommand};
 
 pub const FRAME_LEN: usize = 16;
 pub const MAGIC: u8 = 0xA5;
-// Image bytes carried by one OTA DATA frame
 pub const OTA_DATA_BYTES: usize = 8;
 
 pub type Frame = [u8; FRAME_LEN];
@@ -198,7 +197,6 @@ pub fn encode_reply(status: Status, flags: u8, seq: u8, pose: &RobotPose) -> Fra
     frame
 }
 
-// Reply from OTA_BEGIN until the Control reboots: position and size replace the robot pose
 pub fn encode_ota_reply(status: Status, flags: u8, seq: u8, position: u32, size: u32) -> Frame {
     let mut frame = reply_header(status, flags, seq);
     let data = &mut frame[DATA_AT..CRC_AT];

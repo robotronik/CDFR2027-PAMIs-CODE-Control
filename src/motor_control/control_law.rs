@@ -65,7 +65,6 @@ impl ControlLoop {
     }
 
     // error = target - current. Targets are still, so the error derivative is -velocity.
-    // current_heading is needed on top of the error: it says which world direction each wheel faces.
     pub fn calculate_motor_commands(
         &mut self,
         error: RobotPose,
@@ -133,7 +132,6 @@ fn apply_deadzone(error: f32) -> f32 {
     }
 }
 
-// Scale all wheels together when one saturates, so the direction is kept
 fn limit_keeping_direction(wheel_commands: [f32; 3]) -> [i16; 3] {
     let largest = wheel_commands
         .iter()

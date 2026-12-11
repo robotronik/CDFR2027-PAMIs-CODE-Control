@@ -10,7 +10,6 @@ use esp_hal::rom::crc::crc32_le;
 use esp_storage::FlashStorage;
 use log::warn;
 
-// Both in bytes; position is where the next chunk goes
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OtaTransfer {
     pub position: u32,
@@ -45,17 +44,14 @@ impl Ota {
         })
     }
 
-    // Drop the transfer, keep flash as is
     pub fn cancel(&mut self) {
         self.transfer = None;
     }
 
-    // None while no transfer is open
     pub fn progress(&self) -> Option<OtaTransfer> {
         self.transfer
     }
 
-    // END accepted: reset after the next exchange
     pub fn is_reset_pending(&self) -> bool {
         self.is_reset_pending
     }
@@ -158,7 +154,6 @@ fn is_otadata_blank(updater: &mut OtaUpdater<'_, 'static>) -> Result<bool, Error
     Ok(updater.selected_partition()? == AppPartitionSubType::Factory)
 }
 
-// CRC32 of the first `size` bytes of `region`
 fn crc32(region: &mut FlashRegion<'_, 'static>, size: u32) -> Result<u32, Error> {
     const CHUNK: usize = 256;
     let mut chunk = [0; CHUNK];
@@ -172,7 +167,6 @@ fn crc32(region: &mut FlashRegion<'_, 'static>, size: u32) -> Result<u32, Error>
 }
 
 // First thing at boot. A New image gets one trial boot; booting again before CONFIRM rolls back.
-// Returns true when it rolled back and the caller must reset.
 pub fn trial_boot(flash: &mut FlashStorage<'static>) -> bool {
     try_trial_boot(flash).unwrap_or_else(|err| {
         warn!("Ota: trial boot check failed: {:?}", err);

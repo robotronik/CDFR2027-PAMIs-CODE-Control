@@ -13,10 +13,8 @@ const MAX_DT: Duration = Duration::from_millis(50);
 
 struct MotionState {
     target_pose: RobotPose,
-    // Stop needs the current pose, only known after the OTOS read. Pending at boot so the robot
-    // holds where it is: after a warm restart the OTOS pose is kept and origin may be far away.
+    // Pending at boot too: a warm restart keeps the OTOS pose, so the origin may be far away
     is_stop_pending: bool,
-    // Retried every tick until the OTOS takes it
     pending_pose: Option<RobotPose>,
     control_loop: ControlLoop,
 }
@@ -47,7 +45,6 @@ impl MotionState {
         self.control_loop.reset();
     }
 
-    // Brake, then hold the pose where the robot was when Stop arrived
     fn hold_if_stop_pending(&mut self, current_pose: RobotPose) {
         if self.is_stop_pending {
             self.target_pose = current_pose;
@@ -67,7 +64,6 @@ struct MotorController {
 }
 
 impl MotorController {
-    // One control period
     async fn tick(&mut self) {
         // Before the OTOS read so commands keep flowing during a sensor outage
         self.handle_pending_commands();
@@ -88,7 +84,6 @@ impl MotorController {
         self.pose_sender.send(pose);
     }
 
-    // The last command wins
     fn handle_pending_commands(&mut self) {
         while let Ok(command) = self.command_receiver.try_receive() {
             debug!("MotorControl (Core 1) received command: {:?}", command);
@@ -96,7 +91,6 @@ impl MotorController {
         }
     }
 
-    // False when the OTOS refused the pose and the robot was braked
     async fn apply_pending_pose_or_brake(&mut self) -> bool {
         let Some(pose) = self.motion.pending_pose else {
             return true;
@@ -111,7 +105,6 @@ impl MotorController {
         true
     }
 
-    // None when the read failed and the robot was braked
     async fn read_pose_or_brake(&mut self) -> Option<(RobotPose, RobotVel)> {
         match self.otos.read_pose_and_velocity().await {
             Ok(reading) => {

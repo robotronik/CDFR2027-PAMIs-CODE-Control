@@ -5,7 +5,6 @@ use log::info;
 
 const DEBOUNCE_MS: u64 = 50;
 
-// Does nothing for now beyond logging presses; meant to become match start or mode switching
 #[embassy_executor::task]
 async fn run_button(mut button: Input<'static>) {
     loop {
