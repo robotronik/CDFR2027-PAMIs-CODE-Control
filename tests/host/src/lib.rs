@@ -174,4 +174,45 @@ mod tests {
         );
         assert_eq!(cmd, [-100, 50, 50]);
     }
+
+    // Real gains over a sequence that exercises the integral, deadzone, saturation and heading,
+    // so a refactor of the control law cannot change a rounding unnoticed
+    #[test]
+    fn motor_commands_match_recorded_outputs() {
+        let step = |x, y, theta, vx, vy, omega, heading, millis| {
+            (
+                RobotPose { x, y, theta },
+                RobotVel { vx, vy, omega },
+                heading,
+                Duration::from_millis(millis),
+            )
+        };
+        let steps = [
+            step(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10),
+            step(30.0, -20.0, 0.05, 5.0, -3.0, 0.02, 0.3, 10),
+            step(30.0, -20.0, 0.05, 5.0, -3.0, 0.02, 0.3, 10),
+            step(30.0, -20.0, 0.05, 5.0, -3.0, 0.02, 0.3, 10),
+            step(400.0, -250.0, 1.2, 100.0, -50.0, 0.5, -1.0, 10),
+            step(5000.0, 3000.0, 3.0, 0.0, 0.0, 0.0, 2.5, 10),
+            step(0.9, -0.9, 0.0, 1.0, 1.0, 0.1, 0.0, 10),
+            step(49.0, 49.0, 0.2, -10.0, 20.0, -0.3, 3.0, 50),
+        ];
+        let mut control = ControlLoop::default();
+        let outputs = steps.map(|(error, velocity, heading, dt)| {
+            control.calculate_motor_commands(error, velocity, heading, dt)
+        });
+        assert_eq!(
+            outputs,
+            [
+                [0, 0, 0],
+                [-264, -20, 412],
+                [-268, -20, 418],
+                [-272, -20, 424],
+                [784, -1000, 968],
+                [-1000, 941, 199],
+                [-10, -7, -9],
+                [-419, 969, 95],
+            ]
+        );
+    }
 }

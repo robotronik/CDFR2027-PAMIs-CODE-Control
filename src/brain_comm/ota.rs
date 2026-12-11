@@ -1,4 +1,4 @@
-use super::protocol::{OtaRequest, Status};
+use super::protocol::{OTA_DATA_BYTES, OtaRequest, Status};
 use crate::motor_control::{MotionCommand, MotionCommandSender};
 use embedded_storage::nor_flash::NorFlash;
 use esp_bootloader_esp_idf::ota::OtaImageState;
@@ -52,72 +52,84 @@ impl Ota {
         request: OtaRequest,
         motion: &MotionCommandSender,
     ) -> Result<Status, Error> {
-        let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
         match request {
-            OtaRequest::Begin { size } => {
-                let mut updater = OtaUpdater::new(&mut self.flash, &mut buffer)?;
-                // OtaUpdater's slot maths underflows on blank otadata (USB flash): select ota_0, the booted slot
-                if updater.selected_partition()? == AppPartitionSubType::Factory {
-                    updater
-                        .ota_data()?
-                        .set_current_app_partition(AppPartitionSubType::Ota0)?;
-                }
-                let slot_size = updater.next_partition()?.0.partition_size();
-                if size == 0 || size % 8 != 0 || size as usize > slot_size {
-                    return Ok(Status::BadArgument);
-                }
-                // shortcut: flash erases park Core 1 (~45 ms, motors keep their last duty), fine while pushes only run at boot; wait for the robot to stop if pushes ever run mid-match
-                if motion.try_send(MotionCommand::Stop).is_err() {
-                    return Ok(Status::QueueFull);
-                }
-                self.transfer = Some((0, size));
-            }
-            OtaRequest::Data { offset, bytes } => {
-                let Some((position, size)) = self.transfer else {
-                    return Ok(Status::BadArgument);
-                };
-                if offset != position || position == size {
-                    return Ok(Status::Ack);
-                }
-                let mut updater = OtaUpdater::new(&mut self.flash, &mut buffer)?;
-                let (mut slot, _) = updater.next_partition()?;
-                if offset % FlashStorage::SECTOR_SIZE == 0 {
-                    slot.erase(offset, offset + FlashStorage::SECTOR_SIZE)?;
-                }
-                // FlashRegion::write would erase the whole sector again for every 8 bytes
-                slot.as_nor_flash()?.write(offset, &bytes)?;
-                self.transfer = Some((position + 8, size));
-            }
-            OtaRequest::End { crc } => {
-                let Some((_, size)) = self.transfer.filter(|(position, size)| position == size)
-                else {
-                    return Ok(Status::BadArgument);
-                };
-                let mut updater = OtaUpdater::new(&mut self.flash, &mut buffer)?;
-                if crc32(&mut updater.next_partition()?.0, size)? != crc {
-                    return Ok(Status::BadArgument);
-                }
-                // shortcut: a power cut between these two writes boots the new image with no trial (no rollback); the window is two flash writes and the CRC already matched, revisit if esp-bootloader-esp-idf can write both at once
-                updater.activate_next_partition()?;
-                updater.set_current_ota_state(OtaImageState::New)?;
-                self.reset_pending = true;
-            }
-            OtaRequest::Confirm { crc, size } => {
-                let booted = read_partition_table(&mut self.flash, &mut buffer)?
-                    .booted_partition()?
-                    .ok_or(Error::Invalid)?;
-                if crc32(&mut booted.as_flash_region(&mut self.flash), size)? != crc {
-                    return Ok(Status::BadArgument);
-                }
-                let mut updater = OtaUpdater::new(&mut self.flash, &mut buffer)?;
-                match updater.current_ota_state()? {
-                    OtaImageState::PendingVerify => {
-                        updater.set_current_ota_state(OtaImageState::Valid)?
-                    }
-                    OtaImageState::Valid => {}
-                    _ => return Ok(Status::BadArgument),
-                }
-            }
+            OtaRequest::Begin { size } => self.begin(size, motion),
+            OtaRequest::Data { offset, bytes } => self.data(offset, bytes),
+            OtaRequest::End { crc } => self.end(crc),
+            OtaRequest::Confirm { crc, size } => self.confirm(crc, size),
+        }
+    }
+
+    fn begin(&mut self, size: u32, motion: &MotionCommandSender) -> Result<Status, Error> {
+        let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
+        let mut updater = OtaUpdater::new(&mut self.flash, &mut buffer)?;
+        // OtaUpdater's slot maths underflows on blank otadata (USB flash): select ota_0, the booted slot
+        if updater.selected_partition()? == AppPartitionSubType::Factory {
+            updater
+                .ota_data()?
+                .set_current_app_partition(AppPartitionSubType::Ota0)?;
+        }
+        let slot_size = updater.next_partition()?.0.partition_size();
+        let size_bytes = size as usize;
+        if size == 0 || !size_bytes.is_multiple_of(OTA_DATA_BYTES) || size_bytes > slot_size {
+            return Ok(Status::BadArgument);
+        }
+        // shortcut: flash erases park Core 1 ~45 ms (motors keep their last duty), fine at boot; wait for a stop if pushes ever run mid-match
+        if motion.try_send(MotionCommand::Stop).is_err() {
+            return Ok(Status::QueueFull);
+        }
+        self.transfer = Some((0, size));
+        Ok(Status::Ack)
+    }
+
+    fn data(&mut self, offset: u32, bytes: [u8; OTA_DATA_BYTES]) -> Result<Status, Error> {
+        let Some((position, size)) = self.transfer else {
+            return Ok(Status::BadArgument);
+        };
+        if offset != position || position == size {
+            return Ok(Status::Ack);
+        }
+        let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
+        let mut updater = OtaUpdater::new(&mut self.flash, &mut buffer)?;
+        let (mut slot, _) = updater.next_partition()?;
+        if offset.is_multiple_of(FlashStorage::SECTOR_SIZE) {
+            slot.erase(offset, offset + FlashStorage::SECTOR_SIZE)?;
+        }
+        // FlashRegion::write would erase the whole sector again for every 8 bytes
+        slot.as_nor_flash()?.write(offset, &bytes)?;
+        self.transfer = Some((position + OTA_DATA_BYTES as u32, size));
+        Ok(Status::Ack)
+    }
+
+    fn end(&mut self, crc: u32) -> Result<Status, Error> {
+        let Some((_, size)) = self.transfer.filter(|(position, size)| position == size) else {
+            return Ok(Status::BadArgument);
+        };
+        let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
+        let mut updater = OtaUpdater::new(&mut self.flash, &mut buffer)?;
+        if crc32(&mut updater.next_partition()?.0, size)? != crc {
+            return Ok(Status::BadArgument);
+        }
+        // shortcut: a power cut between these two writes boots the new image without a trial; revisit if both can be written at once
+        updater.activate_next_partition()?;
+        updater.set_current_ota_state(OtaImageState::New)?;
+        self.reset_pending = true;
+        Ok(Status::Ack)
+    }
+
+    fn confirm(&mut self, crc: u32, size: u32) -> Result<Status, Error> {
+        let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
+        let booted = read_partition_table(&mut self.flash, &mut buffer)?
+            .booted_partition()?
+            .ok_or(Error::Invalid)?;
+        if crc32(&mut booted.as_flash_region(&mut self.flash), size)? != crc {
+            return Ok(Status::BadArgument);
+        }
+        let mut updater = OtaUpdater::new(&mut self.flash, &mut buffer)?;
+        match updater.current_ota_state()? {
+            OtaImageState::PendingVerify => updater.set_current_ota_state(OtaImageState::Valid)?,
+            OtaImageState::Valid => {}
+            _ => return Ok(Status::BadArgument),
         }
         Ok(Status::Ack)
     }

@@ -15,7 +15,7 @@ mod tests {
     use pami_control::brain_comm::{
         BATTERY_LOW_FLAG, BrainCommLinks, FRAME_LEN, Frame, MAGIC, ODOMETRY_NOT_READY_FLAG, Ota,
         OtaRequest, RESTARTED_FLAG, Request, Status, crc8, decode, encode_ota_reply, encode_reply,
-        handle,
+        handle, reply_flags,
     };
     use pami_control::motor_control::{
         MotionCommand, MotionCommandChannel, RobotPose, RobotPoseWatch,
@@ -183,6 +183,18 @@ mod tests {
         assert_eq!(&f[7..11], &2.0f32.to_le_bytes());
         assert_eq!(&f[11..15], &(-0.5f32).to_le_bytes());
         assert_eq!(f[15], crc8(&f[..15]));
+    }
+
+    #[test]
+    fn reply_flags_combines_the_three_flags() {
+        assert_eq!(reply_flags(true, false, false), 0);
+        assert_eq!(reply_flags(false, false, false), ODOMETRY_NOT_READY_FLAG);
+        assert_eq!(reply_flags(true, true, false), BATTERY_LOW_FLAG);
+        assert_eq!(reply_flags(true, false, true), RESTARTED_FLAG);
+        assert_eq!(
+            reply_flags(false, true, true),
+            ODOMETRY_NOT_READY_FLAG | BATTERY_LOW_FLAG | RESTARTED_FLAG
+        );
     }
 
     // Flags land in bits 5-7 of the status byte, the code stays readable with & 0x1F, CRC still valid

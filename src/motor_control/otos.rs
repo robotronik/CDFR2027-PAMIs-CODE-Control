@@ -23,9 +23,12 @@ const REG_POSITION: u8 = 0x20;
 // ~2.4 ms per sample, so ~0.6 s with the robot still
 const IMU_CALIBRATION_SAMPLES: u8 = 255;
 const RESET_TRACKING: u8 = 0x01;
+const CALIBRATION_POLLS: u32 = 200;
+const CALIBRATION_POLL_MS: u64 = 10;
+const INIT_RETRY_MS: u64 = 500;
 
 // The default esp-hal I2C config never times out; a stuck bus would freeze the control loop
-const READ_TIMEOUT: Duration = Duration::from_millis(5);
+const I2C_TIMEOUT: Duration = Duration::from_millis(5);
 
 // i16 full scale: ±10 m, ±180°, ±5 m/s, ±2000 °/s
 const MM_PER_LSB: f32 = 10_000.0 / 32768.0;
@@ -63,6 +66,12 @@ pub fn encode_pose(pose: &RobotPose) -> [u8; 6] {
     raw
 }
 
+async fn within_timeout<T>(operation: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
+    with_timeout(I2C_TIMEOUT, operation)
+        .await
+        .map_err(|_| Error::Timeout)?
+}
+
 pub struct Otos {
     i2c: I2c<'static, Async>,
 }
@@ -89,7 +98,7 @@ impl Otos {
                 Ok(id) => warn!("OTOS: unexpected product id {:#04x}, retrying", id),
                 Err(err) => warn!("OTOS: not responding ({:?}), retrying", err),
             }
-            Timer::after_millis(500).await;
+            Timer::after_millis(INIT_RETRY_MS).await;
         }
         if Board::restarted_by_software() {
             info!("OTOS: software restart, keeping the current pose");
@@ -98,7 +107,7 @@ impl Otos {
 
         while let Err(err) = self.calibrate_and_reset().await {
             warn!("OTOS: init failed ({:?}), retrying", err);
-            Timer::after_millis(500).await;
+            Timer::after_millis(INIT_RETRY_MS).await;
         }
         info!("OTOS: ready");
     }
@@ -107,11 +116,11 @@ impl Otos {
         self.write_reg(REG_IMU_CALIBRATION, IMU_CALIBRATION_SAMPLES)
             .await?;
         // Bounded: if the IMU stops answering, the firmware aborts with the counter stuck above 0
-        for _ in 0..200 {
+        for _ in 0..CALIBRATION_POLLS {
             if self.read_reg(REG_IMU_CALIBRATION).await? == 0 {
                 return self.write_reg(REG_RESET, RESET_TRACKING).await;
             }
-            Timer::after_millis(10).await;
+            Timer::after_millis(CALIBRATION_POLL_MS).await;
         }
         warn!("OTOS: IMU calibration did not finish, heading may drift");
         self.write_reg(REG_RESET, RESET_TRACKING).await
@@ -122,9 +131,7 @@ impl Otos {
         let read = self
             .i2c
             .write_read_async(ADDRESS, &[REG_POSITION], &mut raw);
-        with_timeout(READ_TIMEOUT, read)
-            .await
-            .map_err(|_| Error::Timeout)??;
+        within_timeout(read).await?;
         Ok(decode_pose(&raw))
     }
 
@@ -134,9 +141,7 @@ impl Otos {
         bytes[0] = REG_POSITION;
         bytes[1..].copy_from_slice(&encode_pose(pose));
         let write = self.i2c.write_async(ADDRESS, &bytes);
-        with_timeout(READ_TIMEOUT, write)
-            .await
-            .map_err(|_| Error::Timeout)?
+        within_timeout(write).await
     }
 
     async fn read_reg(&mut self, reg: u8) -> Result<u8, Error> {

@@ -5,6 +5,8 @@ use crate::servo_control::{SERVO_COUNT, ServoCommand};
 
 pub const FRAME_LEN: usize = 16;
 pub const MAGIC: u8 = 0xA5;
+// Image bytes carried by one OTA DATA frame
+pub const OTA_DATA_BYTES: usize = 8;
 
 pub type Frame = [u8; FRAME_LEN];
 
@@ -29,10 +31,20 @@ pub enum Request {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum OtaRequest {
-    Begin { size: u32 },
-    Data { offset: u32, bytes: [u8; 8] },
-    End { crc: u32 },
-    Confirm { crc: u32, size: u32 },
+    Begin {
+        size: u32,
+    },
+    Data {
+        offset: u32,
+        bytes: [u8; OTA_DATA_BYTES],
+    },
+    End {
+        crc: u32,
+    },
+    Confirm {
+        crc: u32,
+        size: u32,
+    },
 }
 
 // CRC-8/SMBUS: poly 0x07, init 0x00
@@ -51,51 +63,70 @@ pub fn crc8(bytes: &[u8]) -> u8 {
     crc
 }
 
+mod opcode {
+    pub const NOP: u8 = 0x00;
+    pub const STOP: u8 = 0x01;
+    pub const TARGET_POSE: u8 = 0x02;
+    pub const SET_SERVO: u8 = 0x03;
+    pub const OTA_BEGIN: u8 = 0x04;
+    pub const OTA_DATA: u8 = 0x05;
+    pub const OTA_END: u8 = 0x06;
+    pub const OTA_CONFIRM: u8 = 0x07;
+    pub const SET_POSE: u8 = 0x08;
+}
+
+const CRC_AT: usize = FRAME_LEN - 1;
+const MAX_SERVO_ANGLE_DEG: u8 = 180;
+
 // Errors are checked in order and only the first is reported
 pub fn decode(frame: &Frame) -> Result<Request, Status> {
     if frame[0] != MAGIC {
         return Err(Status::BadMagic);
     }
-    if crc8(&frame[..15]) != frame[15] {
+    if crc8(&frame[..CRC_AT]) != frame[CRC_AT] {
         return Err(Status::BadCrc);
     }
-    let data = &frame[3..15];
+    let data = &frame[3..CRC_AT];
     match frame[1] {
-        0x00 => Ok(Request::Nop),
-        0x01 => Ok(Request::Motion(MotionCommand::Stop)),
-        0x02 => Ok(Request::Motion(MotionCommand::TargetPose {
-            x: read_f32(data, 0)?,
-            y: read_f32(data, 4)?,
-            theta: read_f32(data, 8)?,
-        })),
-        0x03 if (data[0] as usize) < SERVO_COUNT && data[1] <= 180 => {
-            Ok(Request::Servo(ServoCommand::SetAngle {
-                id: data[0],
-                angle_deg: data[1],
-            }))
+        opcode::NOP => Ok(Request::Nop),
+        opcode::STOP => Ok(Request::Motion(MotionCommand::Stop)),
+        opcode::TARGET_POSE => {
+            let (x, y, theta) = decode_pose_args(data)?;
+            Ok(Request::Motion(MotionCommand::TargetPose { x, y, theta }))
         }
-        0x03 => Err(Status::BadArgument),
-        0x04 => Ok(Request::Ota(OtaRequest::Begin {
+        opcode::SET_SERVO => decode_servo(data),
+        opcode::OTA_BEGIN => Ok(Request::Ota(OtaRequest::Begin {
             size: read_u32(data, 0),
         })),
-        0x05 => Ok(Request::Ota(OtaRequest::Data {
+        opcode::OTA_DATA => Ok(Request::Ota(OtaRequest::Data {
             offset: read_u32(data, 0),
-            bytes: data[4..12].try_into().unwrap(),
+            bytes: data[4..4 + OTA_DATA_BYTES].try_into().unwrap(),
         })),
-        0x06 => Ok(Request::Ota(OtaRequest::End {
+        opcode::OTA_END => Ok(Request::Ota(OtaRequest::End {
             crc: read_u32(data, 0),
         })),
-        0x07 => Ok(Request::Ota(OtaRequest::Confirm {
+        opcode::OTA_CONFIRM => Ok(Request::Ota(OtaRequest::Confirm {
             crc: read_u32(data, 0),
             size: read_u32(data, 4),
         })),
-        0x08 => Ok(Request::Motion(MotionCommand::SetPose {
-            x: read_f32(data, 0)?,
-            y: read_f32(data, 4)?,
-            theta: read_f32(data, 8)?,
-        })),
+        opcode::SET_POSE => {
+            let (x, y, theta) = decode_pose_args(data)?;
+            Ok(Request::Motion(MotionCommand::SetPose { x, y, theta }))
+        }
         _ => Err(Status::UnknownOpcode),
     }
+}
+
+fn decode_pose_args(data: &[u8]) -> Result<(f32, f32, f32), Status> {
+    Ok((read_f32(data, 0)?, read_f32(data, 4)?, read_f32(data, 8)?))
+}
+
+fn decode_servo(data: &[u8]) -> Result<Request, Status> {
+    let (id, angle_deg) = (data[0], data[1]);
+    if id as usize >= SERVO_COUNT || angle_deg > MAX_SERVO_ANGLE_DEG {
+        return Err(Status::BadArgument);
+    }
+    Ok(Request::Servo(ServoCommand::SetAngle { id, angle_deg }))
 }
 
 fn read_u32(data: &[u8], at: usize) -> u32 {
@@ -116,26 +147,46 @@ pub const RESTARTED_FLAG: u8 = 0x20;
 pub const ODOMETRY_NOT_READY_FLAG: u8 = 0x40;
 pub const BATTERY_LOW_FLAG: u8 = 0x80;
 
-pub fn encode_reply(status: Status, flags: u8, seq: u8, pose: &RobotPose) -> Frame {
+fn start_reply(status: Status, flags: u8, seq: u8) -> Frame {
     let mut frame = [0u8; FRAME_LEN];
     frame[0] = MAGIC;
     frame[1] = status as u8 | flags;
     frame[2] = seq;
+    frame
+}
+
+fn seal(frame: &mut Frame) {
+    frame[CRC_AT] = crc8(&frame[..CRC_AT]);
+}
+
+pub fn reply_flags(pose_known: bool, battery_low: bool, restarted: bool) -> u8 {
+    let mut flags = 0;
+    if !pose_known {
+        flags |= ODOMETRY_NOT_READY_FLAG;
+    }
+    if battery_low {
+        flags |= BATTERY_LOW_FLAG;
+    }
+    if restarted {
+        flags |= RESTARTED_FLAG;
+    }
+    flags
+}
+
+pub fn encode_reply(status: Status, flags: u8, seq: u8, pose: &RobotPose) -> Frame {
+    let mut frame = start_reply(status, flags, seq);
     frame[3..7].copy_from_slice(&pose.x.to_le_bytes());
     frame[7..11].copy_from_slice(&pose.y.to_le_bytes());
     frame[11..15].copy_from_slice(&pose.theta.to_le_bytes());
-    frame[15] = crc8(&frame[..15]);
+    seal(&mut frame);
     frame
 }
 
 // Reply from OTA_BEGIN until the Control reboots: position and size replace the robot pose
 pub fn encode_ota_reply(status: Status, flags: u8, seq: u8, position: u32, size: u32) -> Frame {
-    let mut frame = [0u8; FRAME_LEN];
-    frame[0] = MAGIC;
-    frame[1] = status as u8 | flags;
-    frame[2] = seq;
+    let mut frame = start_reply(status, flags, seq);
     frame[3..7].copy_from_slice(&position.to_le_bytes());
     frame[7..11].copy_from_slice(&size.to_le_bytes());
-    frame[15] = crc8(&frame[..15]);
+    seal(&mut frame);
     frame
 }

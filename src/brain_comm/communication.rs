@@ -1,7 +1,6 @@
 use super::ota::Ota;
 use super::protocol::{
-    BATTERY_LOW_FLAG, FRAME_LEN, Frame, ODOMETRY_NOT_READY_FLAG, RESTARTED_FLAG, Request, Status,
-    decode, encode_ota_reply, encode_reply,
+    FRAME_LEN, Frame, Request, Status, decode, encode_ota_reply, encode_reply, reply_flags,
 };
 use crate::board::{Board, SpiPins};
 use crate::motor_control::{MotionCommand, MotionCommandSender, RobotPoseReceiver};
@@ -30,11 +29,28 @@ pub struct BrainCommLinks {
 // No valid frame from the Brain for this long stops the motors
 const BRAIN_TIMEOUT: Duration = Duration::from_millis(500);
 
+const POLL_US: u64 = 100;
+
 struct SpiLink {
     spi: SpiDma<'static, Blocking>,
     rx: DmaRxBuf,
     tx: DmaTxBuf,
     handshake: Output<'static>,
+}
+
+// True once the Stop is queued. A silent Brain with a full inbox returns false, so it is retried at each poll.
+fn stop_if_brain_silent(last_valid: Instant, motion: &MotionCommandSender) -> bool {
+    if last_valid.elapsed() <= BRAIN_TIMEOUT {
+        return false;
+    }
+    if motion.try_send(MotionCommand::Stop).is_err() {
+        return false;
+    }
+    warn!(
+        "BrainComm: no valid frame for {} ms, stopping and holding position",
+        BRAIN_TIMEOUT.as_millis()
+    );
+    true
 }
 
 // One transaction: arm DMA with `reply`, raise handshake, wait for the Brain to clock it.
@@ -60,18 +76,10 @@ async fn exchange(
     let mut stopped = false;
     // The slave driver has no async API, so poll instead of blocking Core 0
     while !transfer.is_done() {
-        // Retried each poll while the inbox is full
-        if !stopped
-            && last_valid.elapsed() > BRAIN_TIMEOUT
-            && motion.try_send(MotionCommand::Stop).is_ok()
-        {
-            warn!(
-                "BrainComm: no valid frame for {} ms, stopping and holding position",
-                BRAIN_TIMEOUT.as_millis()
-            );
-            stopped = true;
+        if !stopped {
+            stopped = stop_if_brain_silent(last_valid, motion);
         }
-        Timer::after_micros(100).await;
+        Timer::after_micros(POLL_US).await;
     }
     let (spi, (rx, tx)) = transfer.wait();
     handshake.set_low();
@@ -112,6 +120,41 @@ pub fn handle(frame: &Frame, links: &BrainCommLinks, ota: &mut Ota) -> Status {
     Status::Ack
 }
 
+fn init_spi_link(spi: SpiPins, spi2: SPI2<'static>, dma_channel: DMA_CH0<'static>) -> SpiLink {
+    // Pull-up keeps CS high when no Brain is connected, otherwise the floating line clocks in noise
+    // (esp-hal 1.2 keeps the pull-up when this Input is dropped at return)
+    let cs = Input::new(spi.cs, InputConfig::default().with_pull(Pull::Up));
+    let spi_slave = Spi::new(spi2, Mode::_0)
+        .with_sck(spi.sclk)
+        .with_mosi(spi.mosi)
+        .with_miso(spi.miso)
+        .with_cs(cs.peripheral_input())
+        .with_dma(dma_channel);
+    SpiLink {
+        spi: spi_slave,
+        rx: dma_rx_buffer!(FRAME_LEN).unwrap(),
+        tx: dma_tx_buffer!(FRAME_LEN).unwrap(),
+        handshake: Output::new(spi.handshake, Level::Low, OutputConfig::default()),
+    }
+}
+
+fn build_reply(
+    links: &mut BrainCommLinks,
+    ota: &Ota,
+    status: Status,
+    seq: u8,
+    restarted: bool,
+) -> Frame {
+    // The pose watch stays empty until MotorControl's first OTOS read
+    let pose = links.robot_pose.try_get();
+    let battery_low = links.battery_low.try_get() == Some(true);
+    let flags = reply_flags(pose.is_some(), battery_low, restarted);
+    match ota.progress() {
+        Some((position, size)) => encode_ota_reply(status, flags, seq, position, size),
+        None => encode_reply(status, flags, seq, &pose.unwrap_or_default()),
+    }
+}
+
 #[embassy_executor::task]
 async fn run_brain_comm(
     spi: SpiPins,
@@ -120,43 +163,14 @@ async fn run_brain_comm(
     mut links: BrainCommLinks,
     mut ota: Ota,
 ) {
-    // Pull-up keeps CS high when no Brain is connected, otherwise the floating line clocks in noise
-    let cs = Input::new(spi.cs, InputConfig::default().with_pull(Pull::Up));
-    let spi_slave = Spi::new(spi2, Mode::_0)
-        .with_sck(spi.sclk)
-        .with_mosi(spi.mosi)
-        .with_miso(spi.miso)
-        .with_cs(cs.peripheral_input())
-        .with_dma(dma_channel);
-    let mut link = SpiLink {
-        spi: spi_slave,
-        rx: dma_rx_buffer!(FRAME_LEN).unwrap(),
-        tx: dma_tx_buffer!(FRAME_LEN).unwrap(),
-        handshake: Output::new(spi.handshake, Level::Low, OutputConfig::default()),
-    };
+    let mut link = init_spi_link(spi, spi2, dma_channel);
 
     let (mut seq, mut status) = (0, Status::Ack);
     // Cleared once a valid frame shows the Brain clocked a reply carrying it
     let mut restarted = Board::restarted_by_software();
     let mut last_valid = Instant::now();
     loop {
-        // The pose watch stays empty until MotorControl's first OTOS read
-        let pose = links.robot_pose.try_get();
-        let mut flags = if pose.is_none() {
-            ODOMETRY_NOT_READY_FLAG
-        } else {
-            0
-        };
-        if links.battery_low.try_get() == Some(true) {
-            flags |= BATTERY_LOW_FLAG;
-        }
-        if restarted {
-            flags |= RESTARTED_FLAG;
-        }
-        let reply = match ota.progress() {
-            Some((position, size)) => encode_ota_reply(status, flags, seq, position, size),
-            None => encode_reply(status, flags, seq, &pose.unwrap_or_default()),
-        };
+        let reply = build_reply(&mut links, &ota, status, seq, restarted);
         let (next_link, request) = exchange(link, &reply, &links.motion, last_valid).await;
         link = next_link;
         // That exchange delivered END's Ack: boot the new image

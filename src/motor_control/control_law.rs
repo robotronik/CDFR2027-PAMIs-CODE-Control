@@ -3,6 +3,11 @@ use core::f32::consts::PI;
 use embassy_time::Duration;
 use libm::{cosf, roundf, sinf};
 
+pub const CONTROL_PERIOD: Duration = Duration::from_millis(10);
+
+// Timer counts 0..PWM_PERIOD-1, so a timestamp of PWM_PERIOD is 100 % duty
+pub const PWM_PERIOD: u16 = 1000;
+
 // PID per world axis (x, y, theta), then projected onto the three omni wheels
 #[derive(Clone, Copy, Debug)]
 pub struct ControlParams {
@@ -69,19 +74,30 @@ impl ControlLoop {
         dt: Duration,
     ) -> [i16; 3] {
         let dt_s = dt.as_micros() as f32 * 1e-6;
+        let wheel_distance = self.params.wheel_distance;
+
+        // Theta scaled to wheel travel so one set of gains fits all three axes
+        let position_error = [error.x, error.y, error.theta * wheel_distance].map(zero_in_deadzone);
+        let velocity_error = [-velocity.vx, -velocity.vy, -velocity.omega * wheel_distance];
+
+        let axis_command = self.axis_commands(position_error, velocity_error, dt_s);
+        let wheel_commands = self.wheel_commands(axis_command, current_heading);
+        scale_to_saturation(wheel_commands)
+    }
+
+    fn axis_commands(
+        &mut self,
+        position_error: [f32; 3],
+        velocity_error: [f32; 3],
+        dt_s: f32,
+    ) -> [f32; 3] {
         let ControlParams {
             kp,
             ki,
             kd,
             integral_limit,
-            wheel_distance,
-            max_wheel_speed,
+            ..
         } = self.params;
-
-        // Theta scaled to wheel travel so one set of gains fits all three axes
-        let position_error = [error.x, error.y, error.theta * wheel_distance]
-            .map(|e| if e.abs() < DEADZONE { 0.0 } else { e });
-        let velocity_error = [-velocity.vx, -velocity.vy, -velocity.omega * wheel_distance];
         let mut axis_command = [0.0; 3];
         for axis in 0..3 {
             self.error_integral[axis] = if position_error[axis].abs() < INTEGRAL_ZONE {
@@ -94,29 +110,34 @@ impl ControlLoop {
                 + ki * self.error_integral[axis]
                 + kd * velocity_error[axis];
         }
-        let [x_command, y_command, rotation_command] = axis_command;
+        axis_command
+    }
 
-        // Each wheel pushes along the tangent of its world angle; rotation adds equally to all wheels
-        let wheel_commands = WHEEL_ANGLES.map(|wheel_angle| {
+    // Each wheel pushes along the tangent of its world angle; rotation adds equally to all wheels
+    fn wheel_commands(&self, axis_command: [f32; 3], current_heading: f32) -> [f32; 3] {
+        let [x_command, y_command, rotation_command] = axis_command;
+        let max_wheel_speed = self.params.max_wheel_speed;
+        WHEEL_ANGLES.map(|wheel_angle| {
             let world_angle = wheel_angle + current_heading;
             let wheel_speed =
                 -sinf(world_angle) * x_command + cosf(world_angle) * y_command + rotation_command;
             wheel_speed / max_wheel_speed * PWM_PERIOD as f32
-        });
-
-        // Scale all wheels together when one saturates, so the direction is kept
-        let largest = wheel_commands
-            .iter()
-            .fold(0.0f32, |acc, command| acc.max(command.abs()));
-        let scale = (PWM_PERIOD as f32 / largest).min(1.0);
-        wheel_commands.map(|command| roundf(command * scale) as i16)
+        })
     }
 }
 
-pub const CONTROL_PERIOD: Duration = Duration::from_millis(10);
+fn zero_in_deadzone(error: f32) -> f32 {
+    if error.abs() < DEADZONE { 0.0 } else { error }
+}
 
-// Timer counts 0..PWM_PERIOD-1, so a timestamp of PWM_PERIOD is 100 % duty
-pub const PWM_PERIOD: u16 = 1000;
+// Scale all wheels together when one saturates, so the direction is kept
+fn scale_to_saturation(wheel_commands: [f32; 3]) -> [i16; 3] {
+    let largest = wheel_commands
+        .iter()
+        .fold(0.0f32, |acc, command| acc.max(command.abs()));
+    let scale = (PWM_PERIOD as f32 / largest).min(1.0);
+    wheel_commands.map(|command| roundf(command * scale) as i16)
+}
 
 // DRV8871 sign-magnitude: (IN1, IN2) duty, PWM on IN1 forward, on IN2 backward
 pub fn motor_duty(command: i16) -> (u16, u16) {
