@@ -9,12 +9,9 @@ esp_bootloader_esp_idf::esp_app_desc!();
 #[embedded_test::tests(executor = esp_rtos::embassy::Executor::new())]
 mod tests {
     use embassy_time::Timer;
-    use esp_hal::mcpwm::{
-        McPwm, PeripheralClockConfig, operator::PwmPinConfig, timer::PwmWorkingMode,
-    };
     use esp_hal::peripherals::{GPIO, IO_MUX};
-    use esp_hal::time::Rate;
     use pami_control::board::Board;
+    use pami_control::motor_control::Motors;
 
     // Real voltage level on GPIO4 (motor 0 IN1), read straight from the registers.
     // Input::new(GPIO4) would detach MCPWM from the pin, so the "high before" check would always fail.
@@ -33,22 +30,9 @@ mod tests {
     // With PWM driving IN1 high, the panic stop pulls the pin low
     #[test]
     async fn stop_motors_after_panic_overrides_running_pwm(board: Board) {
-        let [m0, ..] = board.motors;
-        let clock_cfg = PeripheralClockConfig::with_frequency(Rate::from_mhz(40)).unwrap();
-        let mut mcpwm = McPwm::new(board.peripherals.mcpwm0, clock_cfg);
-        mcpwm.operator0.set_timer(&mcpwm.timer0);
-        let mut pwm = mcpwm.operator0.with_pins(
-            m0.in1,
-            PwmPinConfig::UP_ACTIVE_HIGH,
-            m0.in2,
-            PwmPinConfig::UP_ACTIVE_HIGH,
-        );
-        let timer_cfg = clock_cfg
-            .timer_clock_with_frequency(999, PwmWorkingMode::Increase, Rate::from_khz(20))
-            .unwrap();
-        mcpwm.timer0.start(timer_cfg);
-        // Same 100 % duty as motor_duty(1000)
-        pwm.0.set_timestamp(1000);
+        let mut motors = Motors::new(board.motors, board.peripherals.mcpwm0);
+        // Motor 0 at 100 % duty
+        motors.drive([1000, 0, 0]);
         Timer::after_millis(1).await;
         assert!(
             motor0_in1_level_is_high(),

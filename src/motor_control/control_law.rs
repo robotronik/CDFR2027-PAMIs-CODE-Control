@@ -91,26 +91,25 @@ impl ControlLoop {
         velocity_error: [f32; 3],
         dt_s: f32,
     ) -> [f32; 3] {
-        let ControlParams {
-            kp,
-            ki,
-            kd,
-            integral_limit,
-            ..
-        } = self.params;
+        let ControlParams { kp, ki, kd, .. } = self.params;
         let mut axis_command = [0.0; 3];
         for axis in 0..3 {
-            self.error_integral[axis] = if position_error[axis].abs() < INTEGRAL_ZONE_MM {
-                (self.error_integral[axis] + position_error[axis] * dt_s)
-                    .clamp(-integral_limit, integral_limit)
-            } else {
-                0.0
-            };
-            axis_command[axis] = kp * position_error[axis]
-                + ki * self.error_integral[axis]
-                + kd * velocity_error[axis];
+            let integral = self.update_integral(axis, position_error[axis], dt_s);
+            axis_command[axis] =
+                kp * position_error[axis] + ki * integral + kd * velocity_error[axis];
         }
         axis_command
+    }
+
+    fn update_integral(&mut self, axis: usize, error: f32, dt_s: f32) -> f32 {
+        let limit = self.params.integral_limit;
+        let is_near_target = error.abs() < INTEGRAL_ZONE_MM;
+        self.error_integral[axis] = if is_near_target {
+            (self.error_integral[axis] + error * dt_s).clamp(-limit, limit)
+        } else {
+            0.0
+        };
+        self.error_integral[axis]
     }
 
     // Each wheel pushes along the tangent of its world angle; rotation adds equally to all wheels

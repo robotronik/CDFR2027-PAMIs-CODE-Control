@@ -92,14 +92,7 @@ impl Otos {
     // After a panic restart the OTOS kept tracking on its own, so its pose is kept as is.
     // Mounting offset and scale registers keep their 0 defaults: sensor is centered, uncalibrated.
     pub async fn init(&mut self) {
-        loop {
-            match self.read_reg(REG_PRODUCT_ID).await {
-                Ok(PRODUCT_ID) => break,
-                Ok(id) => warn!("OTOS: unexpected product id {:#04x}, retrying", id),
-                Err(err) => warn!("OTOS: not responding ({:?}), retrying", err),
-            }
-            Timer::after_millis(INIT_RETRY_MS).await;
-        }
+        self.wait_until_detected().await;
         if Board::was_restarted_by_software() {
             info!("OTOS: software restart, keeping the current pose");
             return;
@@ -112,18 +105,37 @@ impl Otos {
         info!("OTOS: ready");
     }
 
+    async fn wait_until_detected(&mut self) {
+        loop {
+            match self.read_reg(REG_PRODUCT_ID).await {
+                Ok(PRODUCT_ID) => return,
+                Ok(id) => warn!("OTOS: unexpected product id {:#04x}, retrying", id),
+                Err(err) => warn!("OTOS: not responding ({:?}), retrying", err),
+            }
+            Timer::after_millis(INIT_RETRY_MS).await;
+        }
+    }
+
     async fn calibrate_and_reset(&mut self) -> Result<(), Error> {
         self.write_reg(REG_IMU_CALIBRATION, IMU_CALIBRATION_SAMPLES)
             .await?;
-        // Bounded: if the IMU stops answering, the firmware aborts with the counter stuck above 0
+        let is_calibrated = self.wait_for_calibration().await?;
+        if !is_calibrated {
+            warn!("OTOS: IMU calibration did not finish, heading may drift");
+        }
+        self.write_reg(REG_RESET, RESET_TRACKING).await
+    }
+
+    // Bounded: if the IMU stops answering, the firmware aborts with the counter stuck above 0
+    async fn wait_for_calibration(&mut self) -> Result<bool, Error> {
         for _ in 0..CALIBRATION_POLLS {
-            if self.read_reg(REG_IMU_CALIBRATION).await? == 0 {
-                return self.write_reg(REG_RESET, RESET_TRACKING).await;
+            let samples_left = self.read_reg(REG_IMU_CALIBRATION).await?;
+            if samples_left == 0 {
+                return Ok(true);
             }
             Timer::after_millis(CALIBRATION_POLL_MS).await;
         }
-        warn!("OTOS: IMU calibration did not finish, heading may drift");
-        self.write_reg(REG_RESET, RESET_TRACKING).await
+        Ok(false)
     }
 
     pub async fn read_pose_and_velocity(&mut self) -> Result<(RobotPose, RobotVel), Error> {
