@@ -21,11 +21,7 @@ pub struct RobotVel {
 // Radians, wrapped to [-PI, PI)
 pub fn wrap_angle(angle: f32) -> f32 {
     let wrapped = (angle + PI) % TAU;
-    if wrapped < 0.0 {
-        wrapped + TAU - PI
-    } else {
-        wrapped - PI
-    }
+    if wrapped < 0.0 { wrapped + TAU - PI } else { wrapped - PI }
 }
 
 // Theta is wrapped so the error takes the shortest rotation

@@ -59,10 +59,7 @@ impl SpiLink {
     // By value: the DMA transfer owns the SPI and buffers while it runs
     // shortcut: reply is frozen once armed, so pose can be stale if the Brain is slow; re-arm on a timer if that matters
     async fn exchange(
-        mut self,
-        reply: &Frame,
-        motion: &MotionCommandSender,
-        last_valid_frame_at: Instant,
+        mut self, reply: &Frame, motion: &MotionCommandSender, last_valid_frame_at: Instant,
     ) -> (Self, Frame) {
         self.tx.fill(reply);
         let transfer = match self.spi.transfer(FRAME_LEN, self.rx, FRAME_LEN, self.tx) {
@@ -75,12 +72,7 @@ impl SpiLink {
         self.handshake.set_low();
 
         let request = rx.as_slice()[..FRAME_LEN].try_into().unwrap();
-        let link = Self {
-            spi,
-            rx,
-            tx,
-            handshake: self.handshake,
-        };
+        let link = Self { spi, rx, tx, handshake: self.handshake };
         (link, request)
     }
 }
@@ -88,8 +80,7 @@ impl SpiLink {
 // The slave driver has no async API, so poll instead of blocking Core 0
 async fn wait_for_brain(
     transfer: &SpiDmaTransfer<'static, Blocking, (DmaRxBuf, DmaTxBuf)>,
-    motion: &MotionCommandSender,
-    last_valid_frame_at: Instant,
+    motion: &MotionCommandSender, last_valid_frame_at: Instant,
 ) {
     let mut has_sent_stop = false;
     while !transfer.is_done() {
@@ -137,11 +128,7 @@ pub fn handle_frame(frame: &Frame, links: &BrainCommLinks, ota: &mut Ota) -> Sta
 }
 
 fn build_reply(
-    links: &mut BrainCommLinks,
-    ota: &Ota,
-    status: Status,
-    seq: u8,
-    has_restarted: bool,
+    links: &mut BrainCommLinks, ota: &Ota, status: Status, seq: u8, has_restarted: bool,
 ) -> Frame {
     let pose = links.robot_pose.try_get();
     let is_pose_known = pose.is_some();
@@ -155,10 +142,7 @@ fn build_reply(
 
 #[embassy_executor::task]
 async fn run_brain_comm(
-    spi: SpiPins,
-    spi2: SPI2<'static>,
-    dma_channel: DMA_CH0<'static>,
-    mut links: BrainCommLinks,
+    spi: SpiPins, spi2: SPI2<'static>, dma_channel: DMA_CH0<'static>, mut links: BrainCommLinks,
     mut ota: Ota,
 ) {
     let mut link = SpiLink::new(spi, spi2, dma_channel);
@@ -170,9 +154,7 @@ async fn run_brain_comm(
     let mut last_valid_frame_at = Instant::now();
     loop {
         let reply = build_reply(&mut links, &ota, status, seq, has_restarted);
-        let (next_link, request) = link
-            .exchange(&reply, &links.motion, last_valid_frame_at)
-            .await;
+        let (next_link, request) = link.exchange(&reply, &links.motion, last_valid_frame_at).await;
         link = next_link;
         // That exchange delivered END's Ack: boot the new image
         if ota.is_reset_pending() {
@@ -192,12 +174,8 @@ pub struct BrainCommTask;
 
 impl BrainCommTask {
     pub fn spawn(
-        spawner: &Spawner,
-        spi: SpiPins,
-        spi2: SPI2<'static>,
-        dma_channel: DMA_CH0<'static>,
-        links: BrainCommLinks,
-        ota: Ota,
+        spawner: &Spawner, spi: SpiPins, spi2: SPI2<'static>, dma_channel: DMA_CH0<'static>,
+        links: BrainCommLinks, ota: Ota,
     ) {
         let token = run_brain_comm(spi, spi2, dma_channel, links, ota)
             .expect("Failed to create BrainCommTask (token exhaustion)");

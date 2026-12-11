@@ -78,10 +78,7 @@ mod tests {
     #[test]
     fn decode_nop_and_stop() {
         assert_eq!(decode(&frame(0x00, 7, &[])), Ok(Request::Nop));
-        assert_eq!(
-            decode(&frame(0x01, 8, &[])),
-            Ok(Request::Motion(MotionCommand::Stop))
-        );
+        assert_eq!(decode(&frame(0x01, 8, &[])), Ok(Request::Motion(MotionCommand::Stop)));
     }
 
     #[test]
@@ -113,17 +110,11 @@ mod tests {
     fn decode_set_servo() {
         assert_eq!(
             decode(&frame(0x03, 2, &[3, 90])),
-            Ok(Request::Servo(ServoCommand::SetAngle {
-                id: 3,
-                angle_deg: 90
-            }))
+            Ok(Request::Servo(ServoCommand::SetAngle { id: 3, angle_deg: 90 }))
         );
         assert_eq!(
             decode(&frame(0x03, 2, &[0, 180])),
-            Ok(Request::Servo(ServoCommand::SetAngle {
-                id: 0,
-                angle_deg: 180
-            }))
+            Ok(Request::Servo(ServoCommand::SetAngle { id: 0, angle_deg: 180 }))
         );
     }
 
@@ -151,19 +142,10 @@ mod tests {
     // NaN/infinite floats, angle 181° and servo id 4 all give BadArgument
     #[test]
     fn decode_rejects_bad_arguments() {
-        for bad in [
-            [f32::NAN, 0.0, 0.0],
-            [0.0, f32::INFINITY, 0.0],
-            [0.0, 0.0, f32::NEG_INFINITY],
-        ] {
-            assert_eq!(
-                decode(&frame(0x02, 0, &f32s(bad))),
-                Err(Status::BadArgument)
-            );
-            assert_eq!(
-                decode(&frame(0x08, 0, &f32s(bad))),
-                Err(Status::BadArgument)
-            );
+        for bad in [[f32::NAN, 0.0, 0.0], [0.0, f32::INFINITY, 0.0], [0.0, 0.0, f32::NEG_INFINITY]]
+        {
+            assert_eq!(decode(&frame(0x02, 0, &f32s(bad))), Err(Status::BadArgument));
+            assert_eq!(decode(&frame(0x08, 0, &f32s(bad))), Err(Status::BadArgument));
         }
         assert_eq!(decode(&frame(0x03, 0, &[0, 181])), Err(Status::BadArgument));
         assert_eq!(decode(&frame(0x03, 0, &[4, 90])), Err(Status::BadArgument));
@@ -172,11 +154,7 @@ mod tests {
     // Reply bytes: magic, status, seq, x/y/theta as LE f32, then a valid CRC
     #[test]
     fn encode_reply_layout() {
-        let pose = RobotPose {
-            x: 1.0,
-            y: 2.0,
-            theta: -0.5,
-        };
+        let pose = RobotPose { x: 1.0, y: 2.0, theta: -0.5 };
         let f = encode_reply(Status::QueueFull, 0, 9, &pose);
         assert_eq!(&f[0..3], &[MAGIC, 5, 9]);
         assert_eq!(&f[3..7], &1.0f32.to_le_bytes());
@@ -210,10 +188,7 @@ mod tests {
     #[test]
     fn handle_nop_queues_nothing(flash: FLASH<'static>) {
         let mut ota = ota(flash);
-        assert_eq!(
-            handle_frame(&frame(0x00, 3, &[]), &links(), &mut ota),
-            Status::Ack
-        );
+        assert_eq!(handle_frame(&frame(0x00, 3, &[]), &links(), &mut ota), Status::Ack);
         assert!(MOTION.is_empty() && SERVO.is_empty());
     }
 
@@ -221,10 +196,7 @@ mod tests {
     fn handle_routes_motion_commands(flash: FLASH<'static>) {
         let mut ota = ota(flash);
         let links = links();
-        assert_eq!(
-            handle_frame(&frame(0x01, 4, &[]), &links, &mut ota),
-            Status::Ack
-        );
+        assert_eq!(handle_frame(&frame(0x01, 4, &[]), &links, &mut ota), Status::Ack);
         assert_eq!(MOTION.try_receive(), Ok(MotionCommand::Stop));
 
         assert_eq!(
@@ -233,11 +205,7 @@ mod tests {
         );
         assert_eq!(
             MOTION.try_receive(),
-            Ok(MotionCommand::TargetPose(RobotPose {
-                x: 10.0,
-                y: -20.0,
-                theta: 0.5
-            }))
+            Ok(MotionCommand::TargetPose(RobotPose { x: 10.0, y: -20.0, theta: 0.5 }))
         );
         assert!(SERVO.is_empty());
     }
@@ -245,17 +213,8 @@ mod tests {
     #[test]
     fn handle_routes_servo_commands(flash: FLASH<'static>) {
         let mut ota = ota(flash);
-        assert_eq!(
-            handle_frame(&frame(0x03, 6, &[2, 45]), &links(), &mut ota),
-            Status::Ack
-        );
-        assert_eq!(
-            SERVO.try_receive(),
-            Ok(ServoCommand::SetAngle {
-                id: 2,
-                angle_deg: 45
-            })
-        );
+        assert_eq!(handle_frame(&frame(0x03, 6, &[2, 45]), &links(), &mut ota), Status::Ack);
+        assert_eq!(SERVO.try_receive(), Ok(ServoCommand::SetAngle { id: 2, angle_deg: 45 }));
         assert!(MOTION.is_empty());
     }
 
@@ -276,14 +235,8 @@ mod tests {
             MOTION.try_send(MotionCommand::Stop).unwrap();
         }
         let links = links();
-        assert_eq!(
-            handle_frame(&frame(0x01, 8, &[]), &links, &mut ota),
-            Status::QueueFull
-        );
-        assert_eq!(
-            handle_frame(&frame(0x03, 9, &[0, 90]), &links, &mut ota),
-            Status::Ack
-        );
+        assert_eq!(handle_frame(&frame(0x01, 8, &[]), &links, &mut ota), Status::QueueFull);
+        assert_eq!(handle_frame(&frame(0x03, 9, &[0, 90]), &links, &mut ota), Status::Ack);
     }
 
     #[test]
@@ -297,10 +250,7 @@ mod tests {
         d[4..12].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
         assert_eq!(
             decode(&frame(0x05, 1, &d)),
-            Ok(Request::Ota(OtaRequest::Data {
-                offset: 16,
-                bytes: [1, 2, 3, 4, 5, 6, 7, 8]
-            }))
+            Ok(Request::Ota(OtaRequest::Data { offset: 16, bytes: [1, 2, 3, 4, 5, 6, 7, 8] }))
         );
         assert_eq!(
             decode(&frame(0x06, 0xE0, &0xCBF4_3926u32.to_le_bytes())),

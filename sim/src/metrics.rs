@@ -12,27 +12,17 @@ pub struct AxisMetrics {
 
 // min_band: settling band floor, in the axis unit (2 mm, 1°)
 pub fn analyze(
-    times: &[f32],
-    values: &[f32],
-    start: f32,
-    target: f32,
-    min_band: f32,
+    times: &[f32], values: &[f32], start: f32, target: f32, min_band: f32,
 ) -> AxisMetrics {
     let step = target - start;
     let band = (0.02 * step.abs()).max(min_band);
     let has_step = step.abs() > min_band;
     let progress = |v: f32| (v - start) / step;
-    let first_time_at = |fraction: f32| {
-        values
-            .iter()
-            .position(|&v| progress(v) >= fraction)
-            .map(|i| times[i])
-    };
+    let first_time_at =
+        |fraction: f32| values.iter().position(|&v| progress(v) >= fraction).map(|i| times[i]);
 
     let rise_time = if has_step {
-        first_time_at(0.1)
-            .zip(first_time_at(0.9))
-            .map(|(t10, t90)| t90 - t10)
+        first_time_at(0.1).zip(first_time_at(0.9)).map(|(t10, t90)| t90 - t10)
     } else {
         None
     };
@@ -57,11 +47,7 @@ pub fn analyze(
         .collect();
     let steady_state_error = tail.iter().sum::<f32>() / tail.len() as f32;
 
-    let signs: Vec<bool> = errors
-        .iter()
-        .filter(|e| **e != 0.0)
-        .map(|e| *e > 0.0)
-        .collect();
+    let signs: Vec<bool> = errors.iter().filter(|e| **e != 0.0).map(|e| *e > 0.0).collect();
     let sign_changes = signs.windows(2).filter(|w| w[0] != w[1]).count();
 
     AxisMetrics {

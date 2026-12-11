@@ -38,20 +38,10 @@ pub enum Request {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum OtaRequest {
-    Begin {
-        size: u32,
-    },
-    Data {
-        offset: u32,
-        bytes: [u8; OTA_DATA_BYTES],
-    },
-    End {
-        crc: u32,
-    },
-    Confirm {
-        crc: u32,
-        size: u32,
-    },
+    Begin { size: u32 },
+    Data { offset: u32, bytes: [u8; OTA_DATA_BYTES] },
+    End { crc: u32 },
+    Confirm { crc: u32, size: u32 },
 }
 
 // CRC-8/SMBUS, init 0x00
@@ -62,11 +52,7 @@ pub fn crc8(bytes: &[u8]) -> u8 {
     for &byte in bytes {
         crc ^= byte;
         for _ in 0..8 {
-            crc = if crc & 0x80 != 0 {
-                (crc << 1) ^ CRC8_POLY
-            } else {
-                crc << 1
-            };
+            crc = if crc & 0x80 != 0 { (crc << 1) ^ CRC8_POLY } else { crc << 1 };
         }
     }
     crc
@@ -103,16 +89,12 @@ pub fn decode(frame: &Frame) -> Result<Request, Status> {
             Ok(Request::Motion(MotionCommand::TargetPose(pose)))
         }
         opcode::SET_SERVO => decode_servo(data),
-        opcode::OTA_BEGIN => Ok(Request::Ota(OtaRequest::Begin {
-            size: read_u32(data, 0),
-        })),
+        opcode::OTA_BEGIN => Ok(Request::Ota(OtaRequest::Begin { size: read_u32(data, 0) })),
         opcode::OTA_DATA => Ok(Request::Ota(OtaRequest::Data {
             offset: read_u32(data, 0),
             bytes: data[4..4 + OTA_DATA_BYTES].try_into().unwrap(),
         })),
-        opcode::OTA_END => Ok(Request::Ota(OtaRequest::End {
-            crc: read_u32(data, 0),
-        })),
+        opcode::OTA_END => Ok(Request::Ota(OtaRequest::End { crc: read_u32(data, 0) })),
         opcode::OTA_CONFIRM => Ok(Request::Ota(OtaRequest::Confirm {
             crc: read_u32(data, 0),
             size: read_u32(data, 4),
@@ -126,11 +108,7 @@ pub fn decode(frame: &Frame) -> Result<Request, Status> {
 }
 
 fn read_pose(data: &[u8]) -> Result<RobotPose, Status> {
-    Ok(RobotPose {
-        x: read_f32(data, 0)?,
-        y: read_f32(data, 4)?,
-        theta: read_f32(data, 8)?,
-    })
+    Ok(RobotPose { x: read_f32(data, 0)?, y: read_f32(data, 4)?, theta: read_f32(data, 8)? })
 }
 
 fn decode_servo(data: &[u8]) -> Result<Request, Status> {
@@ -149,11 +127,7 @@ fn read_u32(data: &[u8], at: usize) -> u32 {
 
 fn read_f32(data: &[u8], at: usize) -> Result<f32, Status> {
     let value = f32::from_bits(read_u32(data, at));
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(Status::BadArgument)
-    }
+    if value.is_finite() { Ok(value) } else { Err(Status::BadArgument) }
 }
 
 // Reply status byte: bits 0-4 Status code, bits 5-7 flags OR-ed in by the caller

@@ -137,21 +137,16 @@ impl MotorController {
 
     fn drive_to_target(&mut self, pose: RobotPose, velocity: RobotVel, dt: Duration) {
         let error = self.motion.target_pose - pose;
-        let commands = self
-            .motion
-            .control_loop
-            .calculate_motor_commands(error, velocity, pose.theta, dt);
+        let commands =
+            self.motion.control_loop.calculate_motor_commands(error, velocity, pose.theta, dt);
         self.motors.drive(commands);
     }
 }
 
 #[embassy_executor::task]
 async fn run_motor_control(
-    motor_pins: [DcMotorPins; 3],
-    mcpwm0: MCPWM0<'static>,
-    mut otos: Otos,
-    command_receiver: MotionCommandReceiver,
-    pose_sender: RobotPoseSender,
+    motor_pins: [DcMotorPins; 3], mcpwm0: MCPWM0<'static>, mut otos: Otos,
+    command_receiver: MotionCommandReceiver, pose_sender: RobotPoseSender,
 ) {
     let motors = Motors::new(motor_pins, mcpwm0);
     otos.init().await;
@@ -176,12 +171,8 @@ pub struct MotorControlTask;
 
 impl MotorControlTask {
     pub fn spawn(
-        spawner: &Spawner,
-        motor_pins: [DcMotorPins; 3],
-        mcpwm0: MCPWM0<'static>,
-        otos: Otos,
-        command_receiver: MotionCommandReceiver,
-        pose_sender: RobotPoseSender,
+        spawner: &Spawner, motor_pins: [DcMotorPins; 3], mcpwm0: MCPWM0<'static>, otos: Otos,
+        command_receiver: MotionCommandReceiver, pose_sender: RobotPoseSender,
     ) {
         let token = run_motor_control(motor_pins, mcpwm0, otos, command_receiver, pose_sender)
             .expect("Failed to create MotorControlTask (token exhaustion)");

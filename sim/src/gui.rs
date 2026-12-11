@@ -68,9 +68,7 @@ impl App {
     }
 
     fn index(&self) -> usize {
-        self.samples
-            .partition_point(|s| s.t <= self.t)
-            .saturating_sub(1)
+        self.samples.partition_point(|s| s.t <= self.t).saturating_sub(1)
     }
 
     fn settings(&mut self, ui: &mut Ui) -> bool {
@@ -88,14 +86,8 @@ impl App {
                 0.0..=10000.0,
                 true,
             );
-            changed |= slider(
-                ui,
-                "Wheel distance",
-                "mm",
-                &mut c.params.wheel_distance,
-                0.1..=200.0,
-                true,
-            );
+            changed |=
+                slider(ui, "Wheel distance", "mm", &mut c.params.wheel_distance, 0.1..=200.0, true);
             changed |= slider(
                 ui,
                 "Max wheel speed",
@@ -106,14 +98,7 @@ impl App {
             );
         });
         section(ui, "Plant", |ui| {
-            changed |= slider(
-                ui,
-                "Max speed",
-                "mm/s",
-                &mut c.max_speed,
-                100.0..=5000.0,
-                false,
-            );
+            changed |= slider(ui, "Max speed", "mm/s", &mut c.max_speed, 100.0..=5000.0, false);
             changed |= slider(ui, "Tau", "s", &mut c.tau, 0.01..=2.0, true);
             changed |= slider(ui, "Deadband", "0..1", &mut c.deadband, 0.0..=0.5, false);
         });
@@ -133,27 +118,24 @@ impl App {
     fn metrics_table(&self, ui: &mut Ui) {
         let mut overall = Grade::Good;
         section_title(ui, "Performance");
-        egui::Grid::new("metrics")
-            .striped(true)
-            .spacing([10.0, 6.0])
-            .show(ui, |ui| {
-                ui.strong("axis");
-                for name in COLUMNS {
-                    ui.strong(name);
+        egui::Grid::new("metrics").striped(true).spacing([10.0, 6.0]).show(ui, |ui| {
+            ui.strong("axis");
+            for name in COLUMNS {
+                ui.strong(name);
+            }
+            ui.strong("verdict");
+            ui.end_row();
+            for ((name, unit), m) in AXES.iter().zip(&self.metrics) {
+                let (cells, verdict) = metric_cells(unit, m);
+                ui.label(*name);
+                for (text, grade) in cells {
+                    ui.label(graded(text, grade));
                 }
-                ui.strong("verdict");
+                ui.label(graded(verdict_text(verdict).into(), Some(verdict)));
+                overall = overall.max(verdict);
                 ui.end_row();
-                for ((name, unit), m) in AXES.iter().zip(&self.metrics) {
-                    let (cells, verdict) = metric_cells(unit, m);
-                    ui.label(*name);
-                    for (text, grade) in cells {
-                        ui.label(graded(text, grade));
-                    }
-                    ui.label(graded(verdict_text(verdict).into(), Some(verdict)));
-                    overall = overall.max(verdict);
-                    ui.end_row();
-                }
-            });
+            }
+        });
         let saturation = saturation_pct(&self.samples);
         ui.label(graded(
             format!("saturated {saturation:.0} % of ticks"),
@@ -164,10 +146,7 @@ impl App {
 
     fn playback(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            if ui
-                .button(if self.playing { "Pause" } else { "Play" })
-                .clicked()
-            {
+            if ui.button(if self.playing { "Pause" } else { "Play" }).clicked() {
                 if !self.playing && self.t >= self.config.duration {
                     self.t = 0.0;
                 }
@@ -176,12 +155,8 @@ impl App {
             for speed in PLAYBACK_SPEEDS {
                 ui.selectable_value(&mut self.speed, speed, format!("{speed}x"));
             }
-            let custom = DragValue::new(&mut self.speed)
-                .range(0.01..=10.0)
-                .speed(0.01)
-                .suffix("x");
-            ui.add(custom)
-                .on_hover_text("Custom speed: drag or double-click to type");
+            let custom = DragValue::new(&mut self.speed).range(0.01..=10.0).speed(0.01).suffix("x");
+            ui.add(custom).on_hover_text("Custom speed: drag or double-click to type");
         });
         // Leave room for the slider's value box
         ui.spacing_mut().slider_width = ui.available_width() - 80.0;
@@ -197,23 +172,13 @@ impl App {
         let (x, y, theta) = (s.pose.x as f64, s.pose.y as f64, s.pose.theta as f64);
         let target = self.config.target;
         let (tx, ty, ttheta) = (target.x as f64, target.y as f64, target.theta as f64);
-        let at = |angle: f64| {
-            [
-                x + ROBOT_RADIUS * angle.cos(),
-                y + ROBOT_RADIUS * angle.sin(),
-            ]
-        };
+        let at = |angle: f64| [x + ROBOT_RADIUS * angle.cos(), y + ROBOT_RADIUS * angle.sin()];
         let path = |samples: &[Sample]| -> PlotPoints<'_> {
-            samples
-                .iter()
-                .map(|s| [s.pose.x as f64, s.pose.y as f64])
-                .collect()
+            samples.iter().map(|s| [s.pose.x as f64, s.pose.y as f64]).collect()
         };
-        Plot::new("top")
-            .data_aspect(1.0)
-            .x_axis_label("x (mm)")
-            .y_axis_label("y (mm)")
-            .show(ui, |plot| {
+        Plot::new("top").data_aspect(1.0).x_axis_label("x (mm)").y_axis_label("y (mm)").show(
+            ui,
+            |plot| {
                 plot.line(Line::new("path", path(&self.samples)).color(Color32::from_gray(70)));
                 plot.line(
                     Line::new("trail", path(&self.samples[..=trail_end])).color(Color32::WHITE),
@@ -225,18 +190,13 @@ impl App {
                         .radius(8.0)
                         .color(TARGET),
                 );
-                let heading = [
-                    tx + ROBOT_RADIUS * ttheta.cos(),
-                    ty + ROBOT_RADIUS * ttheta.sin(),
-                ];
+                let heading = [tx + ROBOT_RADIUS * ttheta.cos(), ty + ROBOT_RADIUS * ttheta.sin()];
                 plot.arrows(
                     Arrows::new("target", vec![[tx, ty]], vec![heading])
                         .tip_length(ARROW_TIP)
                         .color(TARGET),
                 );
-                let circle = (0..=48)
-                    .map(|i| at(i as f64 / 48.0 * TAU))
-                    .collect::<Vec<_>>();
+                let circle = (0..=48).map(|i| at(i as f64 / 48.0 * TAU)).collect::<Vec<_>>();
                 plot.line(Line::new("robot", circle).color(Color32::LIGHT_GRAY));
                 plot.line(Line::new("robot", vec![[x, y], at(theta)]).color(Color32::LIGHT_GRAY));
                 for (i, wheel_angle) in WHEEL_ANGLES.iter().enumerate() {
@@ -251,9 +211,7 @@ impl App {
                     };
                     let name = format!("wheel {i}");
                     plot.points(
-                        Points::new(name.clone(), vec![wheel])
-                            .radius(5.0)
-                            .color(WHEEL_COLORS[i]),
+                        Points::new(name.clone(), vec![wheel]).radius(5.0).color(WHEEL_COLORS[i]),
                     );
                     plot.arrows(
                         Arrows::new(name, vec![wheel], vec![tip])
@@ -270,16 +228,14 @@ impl App {
                         .tip_length(ARROW_TIP)
                         .color(Color32::WHITE),
                 );
-            });
+            },
+        );
     }
 
     fn time_plots(&self, ui: &mut Ui) {
         let target = self.config.target;
         let series = |f: &dyn Fn(&Sample) -> f32| -> PlotPoints<'_> {
-            self.samples
-                .iter()
-                .map(|s| [s.t as f64, f(s) as f64])
-                .collect()
+            self.samples.iter().map(|s| [s.t as f64, f(s) as f64]).collect()
         };
         let cursor = VLine::new("t", self.t).color(Color32::GRAY);
         let group = egui::Id::unique("time");
@@ -339,9 +295,7 @@ impl eframe::App for App {
             }
             ui.ctx().request_repaint();
         }
-        egui::Panel::right("time plots")
-            .default_size(420.0)
-            .show(ui, |ui| self.time_plots(ui));
+        egui::Panel::right("time plots").default_size(420.0).show(ui, |ui| self.time_plots(ui));
         egui::CentralPanel::default().show(ui, |ui| {
             egui::Panel::bottom("playback").show(ui, |ui| self.playback(ui));
             self.top_view(ui);
@@ -354,36 +308,24 @@ fn section_title(ui: &mut Ui, title: &str) {
 }
 
 fn section(ui: &mut Ui, title: &str, add_rows: impl FnOnce(&mut Ui)) {
-    egui::Frame::group(ui.style())
-        .inner_margin(10.0)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            section_title(ui, title);
-            ui.spacing_mut().slider_width = 200.0;
-            egui::Grid::new(title)
-                .num_columns(2)
-                .spacing([16.0, 8.0])
-                .show(ui, add_rows);
-        });
+    egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        section_title(ui, title);
+        ui.spacing_mut().slider_width = 200.0;
+        egui::Grid::new(title).num_columns(2).spacing([16.0, 8.0]).show(ui, add_rows);
+    });
     ui.add_space(6.0);
 }
 
 fn slider(
-    ui: &mut Ui,
-    label: &str,
-    unit: &str,
-    value: &mut f32,
-    range: RangeInclusive<f32>,
-    log: bool,
+    ui: &mut Ui, label: &str, unit: &str, value: &mut f32, range: RangeInclusive<f32>, log: bool,
 ) -> bool {
     ui.horizontal(|ui| {
         ui.label(label);
         ui.weak(unit);
     });
     // Never clamp, so a CLI value outside the range is kept as is
-    let slider = Slider::new(value, range)
-        .logarithmic(log)
-        .clamping(SliderClamping::Never);
+    let slider = Slider::new(value, range).logarithmic(log).clamping(SliderClamping::Never);
     let changed = ui.add(slider).changed();
     ui.end_row();
     changed

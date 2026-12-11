@@ -11,17 +11,11 @@ fn check_xtensa_linker_available() {
     println!("cargo:rerun-if-env-changed=PATH");
 
     let target = std::env::var("TARGET").unwrap_or_default();
-    println!(
-        "cargo:rerun-if-env-changed={}",
-        cargo_linker_env_var(&target)
-    );
+    println!("cargo:rerun-if-env-changed={}", cargo_linker_env_var(&target));
 
     let linker = xtensa_linker(&target);
 
-    let error = match std::process::Command::new(&linker)
-        .arg("--version")
-        .output()
-    {
+    let error = match std::process::Command::new(&linker).arg("--version").output() {
         Ok(_) => return,
         Err(error) => error,
     };

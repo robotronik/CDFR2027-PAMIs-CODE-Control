@@ -23,8 +23,7 @@ pub fn servo_duty(angle_deg: u8) -> u32 {
 
 #[embassy_executor::task]
 async fn run_servo_control(
-    servos: [Output<'static>; SERVO_COUNT],
-    ledc: LEDC<'static>,
+    servos: [Output<'static>; SERVO_COUNT], ledc: LEDC<'static>,
     command_receiver: ServoCommandReceiver,
 ) {
     let mut ledc = Ledc::new(ledc);
@@ -76,9 +75,7 @@ pub struct ServoControlTask;
 
 impl ServoControlTask {
     pub fn spawn(
-        spawner: &Spawner,
-        servos: [Output<'static>; SERVO_COUNT],
-        ledc: LEDC<'static>,
+        spawner: &Spawner, servos: [Output<'static>; SERVO_COUNT], ledc: LEDC<'static>,
         command_receiver: ServoCommandReceiver,
     ) {
         let token = run_servo_control(servos, ledc, command_receiver)

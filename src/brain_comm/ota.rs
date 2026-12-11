@@ -30,11 +30,7 @@ pub struct Ota {
 
 impl Ota {
     pub fn new(flash: FlashStorage<'static>) -> Self {
-        Self {
-            flash,
-            transfer: None,
-            is_reset_pending: false,
-        }
+        Self { flash, transfer: None, is_reset_pending: false }
     }
 
     pub fn handle(&mut self, request: OtaRequest, motion: &MotionCommandSender) -> Status {
@@ -57,9 +53,7 @@ impl Ota {
     }
 
     fn try_handle(
-        &mut self,
-        request: OtaRequest,
-        motion: &MotionCommandSender,
+        &mut self, request: OtaRequest, motion: &MotionCommandSender,
     ) -> Result<Status, Error> {
         match request {
             OtaRequest::Begin { size } => self.begin(size, motion),
@@ -74,9 +68,7 @@ impl Ota {
         let mut updater = OtaUpdater::new(&mut self.flash, &mut buffer)?;
         // OtaUpdater's slot maths underflows on blank otadata: select ota_0, the booted slot
         if is_otadata_blank(&mut updater)? {
-            updater
-                .ota_data()?
-                .set_current_app_partition(AppPartitionSubType::Ota0)?;
+            updater.ota_data()?.set_current_app_partition(AppPartitionSubType::Ota0)?;
         }
         let slot_size = updater.next_partition()?.0.partition_size();
         let size_bytes = size as usize;

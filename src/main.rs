@@ -78,12 +78,7 @@ async fn main(spawner: Spawner) -> ! {
 
     LedTask::spawn(&spawner, board.status_led, LED_BLINK_MS);
     ButtonTask::spawn(&spawner, board.boot_button);
-    BatteryTask::spawn(
-        &spawner,
-        board.battery_level,
-        board.peripherals.adc1,
-        BATTERY_LOW.sender(),
-    );
+    BatteryTask::spawn(&spawner, board.battery_level, board.peripherals.adc1, BATTERY_LOW.sender());
 
     ServoControlTask::spawn(
         &spawner,
@@ -100,9 +95,7 @@ async fn main(spawner: Spawner) -> ! {
         BrainCommLinks {
             motion: MOTION_COMMANDS.sender(),
             servo: SERVO_COMMANDS.sender(),
-            robot_pose: ROBOT_POSE
-                .receiver()
-                .expect("RobotPose watch has no free receiver slot"),
+            robot_pose: ROBOT_POSE.receiver().expect("RobotPose watch has no free receiver slot"),
             battery_low: BATTERY_LOW
                 .receiver()
                 .expect("BatteryLow watch has no free receiver slot"),

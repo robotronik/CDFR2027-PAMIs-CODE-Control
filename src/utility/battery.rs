@@ -27,9 +27,7 @@ pub fn is_battery_low(was_low: bool, battery_mv: u32) -> bool {
 
 #[embassy_executor::task]
 async fn run_battery_monitor(
-    battery_pin: GPIO1<'static>,
-    adc1: ADC1<'static>,
-    low_sender: BatteryLowSender,
+    battery_pin: GPIO1<'static>, adc1: ADC1<'static>, low_sender: BatteryLowSender,
 ) {
     let mut config = AdcConfig::new();
     let mut pin =
@@ -63,9 +61,7 @@ pub struct BatteryTask;
 
 impl BatteryTask {
     pub fn spawn(
-        spawner: &Spawner,
-        battery_pin: GPIO1<'static>,
-        adc1: ADC1<'static>,
+        spawner: &Spawner, battery_pin: GPIO1<'static>, adc1: ADC1<'static>,
         low_sender: BatteryLowSender,
     ) {
         let token = run_battery_monitor(battery_pin, adc1, low_sender)

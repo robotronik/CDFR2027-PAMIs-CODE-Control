@@ -39,11 +39,8 @@ const RAD_S_PER_LSB: f32 = 2000.0 * PI / 180.0 / 32768.0;
 // World frame: x forward and y left at reset, theta counter-clockwise; the table frame once SetPose wrote it
 pub fn decode_pose_and_velocity(raw: &[u8; 12]) -> (RobotPose, RobotVel) {
     let at = |i: usize| i16::from_le_bytes([raw[i], raw[i + 1]]) as f32;
-    let pose = RobotPose {
-        x: at(0) * MM_PER_LSB,
-        y: at(2) * MM_PER_LSB,
-        theta: at(4) * RAD_PER_LSB,
-    };
+    let pose =
+        RobotPose { x: at(0) * MM_PER_LSB, y: at(2) * MM_PER_LSB, theta: at(4) * RAD_PER_LSB };
     let vel = RobotVel {
         vx: at(6) * MM_S_PER_LSB,
         vy: at(8) * MM_S_PER_LSB,
@@ -54,11 +51,7 @@ pub fn decode_pose_and_velocity(raw: &[u8; 12]) -> (RobotPose, RobotVel) {
 
 // Inverse of decode_pose_and_velocity for the three position registers; the float to i16 cast saturates
 pub fn encode_pose(pose: &RobotPose) -> [u8; 6] {
-    let values = [
-        pose.x / MM_PER_LSB,
-        pose.y / MM_PER_LSB,
-        wrap_angle(pose.theta) / RAD_PER_LSB,
-    ];
+    let values = [pose.x / MM_PER_LSB, pose.y / MM_PER_LSB, wrap_angle(pose.theta) / RAD_PER_LSB];
     let mut raw = [0u8; 6];
     for (i, value) in values.iter().enumerate() {
         raw[i * 2..i * 2 + 2].copy_from_slice(&(*value as i16).to_le_bytes());
@@ -67,9 +60,7 @@ pub fn encode_pose(pose: &RobotPose) -> [u8; 6] {
 }
 
 async fn within_timeout<T>(operation: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
-    with_timeout(I2C_TIMEOUT, operation)
-        .await
-        .map_err(|_| Error::Timeout)?
+    with_timeout(I2C_TIMEOUT, operation).await.map_err(|_| Error::Timeout)?
 }
 
 pub struct Otos {
@@ -80,11 +71,8 @@ impl Otos {
     // Call on Core 1: async esp-hal drivers bind their interrupt to the creating core
     pub fn new(pins: I2cPins, i2c0: I2C0<'static>) -> Self {
         let config = Config::default().with_frequency(Rate::from_khz(400));
-        let i2c = I2c::new(i2c0, config)
-            .unwrap()
-            .with_sda(pins.sda)
-            .with_scl(pins.scl)
-            .into_async();
+        let i2c =
+            I2c::new(i2c0, config).unwrap().with_sda(pins.sda).with_scl(pins.scl).into_async();
         Self { i2c }
     }
 
@@ -116,8 +104,7 @@ impl Otos {
     }
 
     async fn calibrate_and_reset(&mut self) -> Result<(), Error> {
-        self.write_reg(REG_IMU_CALIBRATION, IMU_CALIBRATION_SAMPLES)
-            .await?;
+        self.write_reg(REG_IMU_CALIBRATION, IMU_CALIBRATION_SAMPLES).await?;
         let is_calibrated = self.wait_for_calibration().await?;
         if !is_calibrated {
             warn!("OTOS: IMU calibration did not finish, heading may drift");
@@ -139,9 +126,7 @@ impl Otos {
 
     pub async fn read_pose_and_velocity(&mut self) -> Result<(RobotPose, RobotVel), Error> {
         let mut raw = [0u8; 12];
-        let read = self
-            .i2c
-            .write_read_async(ADDRESS, &[REG_POSITION], &mut raw);
+        let read = self.i2c.write_read_async(ADDRESS, &[REG_POSITION], &mut raw);
         within_timeout(read).await?;
         Ok(decode_pose_and_velocity(&raw))
     }
@@ -157,9 +142,7 @@ impl Otos {
 
     async fn read_reg(&mut self, reg: u8) -> Result<u8, Error> {
         let mut value = [0u8];
-        self.i2c
-            .write_read_async(ADDRESS, &[reg], &mut value)
-            .await?;
+        self.i2c.write_read_async(ADDRESS, &[reg], &mut value).await?;
         Ok(value[0])
     }
 

@@ -16,20 +16,9 @@ pub struct Plant {
 
 impl Plant {
     pub fn new(
-        max_speed: f32,
-        tau: f32,
-        deadband: f32,
-        wheel_distance: f32,
-        pose: RobotPose,
+        max_speed: f32, tau: f32, deadband: f32, wheel_distance: f32, pose: RobotPose,
     ) -> Self {
-        Self {
-            max_speed,
-            tau,
-            deadband,
-            wheel_distance,
-            pose,
-            wheel_speeds: [0.0; 3],
-        }
+        Self { max_speed, tau, deadband, wheel_distance, pose, wheel_speeds: [0.0; 3] }
     }
 
     pub fn velocity(&self) -> RobotVel {
@@ -85,11 +74,7 @@ mod tests {
             max_wheel_speed: FULL_DUTY as f32,
             ..ControlParams::DEFAULT
         };
-        let error = RobotPose {
-            x: 100.0,
-            y: 0.0,
-            theta: 0.0,
-        };
+        let error = RobotPose { x: 100.0, y: 0.0, theta: 0.0 };
         let commands =
             control.calculate_motor_commands(error, RobotVel::default(), 0.0, CONTROL_PERIOD);
         let vel = forward_kinematics(commands.map(f32::from), 0.0, control.params.wheel_distance);

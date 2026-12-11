@@ -13,10 +13,8 @@ const PWM_FREQ: Rate = Rate::from_khz(20);
 const BRAKE: (u16, u16) = (FULL_DUTY, FULL_DUTY);
 
 type Mcpwm = MCPWM0<'static>;
-type PwmPins<const MOTOR: u8> = (
-    PwmPin<'static, Mcpwm, MOTOR, true>,
-    PwmPin<'static, Mcpwm, MOTOR, false>,
-);
+type PwmPins<const MOTOR: u8> =
+    (PwmPin<'static, Mcpwm, MOTOR, true>, PwmPin<'static, Mcpwm, MOTOR, false>);
 
 pub struct Motors {
     pwm0: PwmPins<0>,
@@ -42,12 +40,7 @@ impl Motors {
             .unwrap();
         timer.start(timer_cfg);
 
-        Self {
-            pwm0,
-            pwm1,
-            pwm2,
-            _timer: timer,
-        }
+        Self { pwm0, pwm1, pwm2, _timer: timer }
     }
 
     pub fn drive(&mut self, commands: [i16; 3]) {
@@ -67,9 +60,7 @@ impl Motors {
 
 // All motors share one timer so they switch in phase
 fn attach_pins<const MOTOR: u8>(
-    mut operator: Operator<'static, MOTOR, Mcpwm>,
-    timer: &Timer<0, Mcpwm>,
-    pins: DcMotorPins,
+    mut operator: Operator<'static, MOTOR, Mcpwm>, timer: &Timer<0, Mcpwm>, pins: DcMotorPins,
 ) -> PwmPins<MOTOR> {
     operator.set_timer(timer);
     operator.with_pins(

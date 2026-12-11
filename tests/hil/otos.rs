@@ -13,12 +13,7 @@ mod tests {
     use pami_control::motor_control::{Otos, RobotPose, decode_pose_and_velocity, encode_pose};
 
     fn assert_close(actual: f32, expected: f32) {
-        assert!(
-            (actual - expected).abs() < 1e-3,
-            "{} != {}",
-            actual,
-            expected
-        );
+        assert!((actual - expected).abs() < 1e-3, "{} != {}", actual, expected);
     }
 
     fn raw(values: [i16; 6]) -> [u8; 12] {
@@ -89,15 +84,8 @@ mod tests {
     async fn otos_init_then_read_near_origin(board: Board) {
         let mut otos = Otos::new(board.i2c, board.peripherals.i2c0);
         otos.init().await;
-        let (pose, _) = otos
-            .read_pose_and_velocity()
-            .await
-            .expect("OTOS read failed");
-        assert!(
-            pose.x.abs() < 5.0 && pose.y.abs() < 5.0 && pose.theta.abs() < 0.02,
-            "{:?}",
-            pose
-        );
+        let (pose, _) = otos.read_pose_and_velocity().await.expect("OTOS read failed");
+        assert!(pose.x.abs() < 5.0 && pose.y.abs() < 5.0 && pose.theta.abs() < 0.02, "{:?}", pose);
     }
 
     // Needs the OTOS plugged in: a written pose reads back, the robot at rest
@@ -106,18 +94,11 @@ mod tests {
     async fn otos_set_pose_then_read_it_back(board: Board) {
         let mut otos = Otos::new(board.i2c, board.peripherals.i2c0);
         otos.init().await;
-        let set = RobotPose {
-            x: -1200.0,
-            y: 800.0,
-            theta: 1.0,
-        };
+        let set = RobotPose { x: -1200.0, y: 800.0, theta: 1.0 };
         otos.set_pose(&set).await.expect("OTOS write failed");
         // The OTOS applies a host write on its next loop
         embassy_time::Timer::after_millis(20).await;
-        let (pose, _) = otos
-            .read_pose_and_velocity()
-            .await
-            .expect("OTOS read failed");
+        let (pose, _) = otos.read_pose_and_velocity().await.expect("OTOS read failed");
         assert!(
             (pose.x - set.x).abs() < 5.0
                 && (pose.y - set.y).abs() < 5.0

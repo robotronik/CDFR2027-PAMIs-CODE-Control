@@ -90,28 +90,20 @@ mod tests {
     fn selected(flash: &mut FlashStorage<'static>) -> (AppPartitionSubType, OtaImageState) {
         let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
         let mut updater = OtaUpdater::new(flash, &mut buffer).unwrap();
-        (
-            updater.selected_partition().unwrap(),
-            updater.current_ota_state().unwrap(),
-        )
+        (updater.selected_partition().unwrap(), updater.current_ota_state().unwrap())
     }
 
     fn select_ota_0(flash: &mut FlashStorage<'static>, state: OtaImageState) {
         let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
         let mut updater = OtaUpdater::new(flash, &mut buffer).unwrap();
         let mut ota_data = updater.ota_data().unwrap();
-        ota_data
-            .set_current_app_partition(AppPartitionSubType::Ota0)
-            .unwrap();
+        ota_data.set_current_app_partition(AppPartitionSubType::Ota0).unwrap();
         ota_data.set_current_ota_state(state).unwrap();
     }
 
     fn reset_otadata(flash: &mut FlashStorage<'static>) {
         let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
-        OtaUpdater::new(flash, &mut buffer)
-            .unwrap()
-            .reset_data()
-            .unwrap();
+        OtaUpdater::new(flash, &mut buffer).unwrap().reset_data().unwrap();
     }
 
     #[init]
@@ -172,9 +164,8 @@ mod tests {
         let size = 4096;
         // Each pass writes the other's bit pattern, so reading it back only matches if DATA erased first
         for mask in [0xFF, 0x00] {
-            let image_crc = (0..size)
-                .step_by(8)
-                .fold(0, |sum, offset| crc32_le(sum, &chunk(offset, mask)));
+            let image_crc =
+                (0..size).step_by(8).fold(0, |sum, offset| crc32_le(sum, &chunk(offset, mask)));
             assert_eq!(begin(&mut ota, size), Status::Ack);
             for offset in (0..size - 8).step_by(8) {
                 assert_eq!(data(&mut ota, offset, mask), Status::Ack);
@@ -266,10 +257,7 @@ mod tests {
         let after = selected(&mut flash);
         reset_otadata(&mut flash);
         assert!(!rolled_back);
-        assert_eq!(
-            after,
-            (AppPartitionSubType::Ota0, OtaImageState::PendingVerify)
-        );
+        assert_eq!(after, (AppPartitionSubType::Ota0, OtaImageState::PendingVerify));
     }
 
     #[test]
@@ -290,10 +278,7 @@ mod tests {
         reset_otadata(&mut flash);
         assert!(rolled_back);
         assert_eq!(after, (AppPartitionSubType::Ota1, OtaImageState::Valid));
-        assert_eq!(
-            ota_0,
-            (AppPartitionSubType::Ota0, OtaImageState::PendingVerify)
-        );
+        assert_eq!(ota_0, (AppPartitionSubType::Ota0, OtaImageState::PendingVerify));
     }
 
     #[test]
@@ -302,10 +287,7 @@ mod tests {
         reset_otadata(&mut flash);
         let rolled_back = trial_boot(&mut flash);
         let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
-        let after = OtaUpdater::new(&mut flash, &mut buffer)
-            .unwrap()
-            .selected_partition()
-            .unwrap();
+        let after = OtaUpdater::new(&mut flash, &mut buffer).unwrap().selected_partition().unwrap();
         assert!(!rolled_back);
         assert_eq!(after, AppPartitionSubType::Factory);
     }

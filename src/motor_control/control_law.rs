@@ -51,10 +51,7 @@ pub struct ControlLoop {
 
 impl Default for ControlLoop {
     fn default() -> Self {
-        Self {
-            params: ControlParams::DEFAULT,
-            error_integral: [0.0; 3],
-        }
+        Self { params: ControlParams::DEFAULT, error_integral: [0.0; 3] }
     }
 }
 
@@ -66,11 +63,7 @@ impl ControlLoop {
 
     // error = target - current. Targets are still, so the error derivative is -velocity.
     pub fn calculate_motor_commands(
-        &mut self,
-        error: RobotPose,
-        velocity: RobotVel,
-        current_heading: f32,
-        dt: Duration,
+        &mut self, error: RobotPose, velocity: RobotVel, current_heading: f32, dt: Duration,
     ) -> [i16; 3] {
         let dt_s = dt.as_micros() as f32 * 1e-6;
         let wheel_distance = self.params.wheel_distance;
@@ -85,10 +78,7 @@ impl ControlLoop {
     }
 
     fn axis_commands(
-        &mut self,
-        position_error: [f32; 3],
-        velocity_error: [f32; 3],
-        dt_s: f32,
+        &mut self, position_error: [f32; 3], velocity_error: [f32; 3], dt_s: f32,
     ) -> [f32; 3] {
         let ControlParams { kp, ki, kd, .. } = self.params;
         let mut axis_command = [0.0; 3];
@@ -125,17 +115,11 @@ impl ControlLoop {
 }
 
 fn apply_deadzone(error: f32) -> f32 {
-    if error.abs() < DEADZONE_MM {
-        0.0
-    } else {
-        error
-    }
+    if error.abs() < DEADZONE_MM { 0.0 } else { error }
 }
 
 fn limit_keeping_direction(wheel_commands: [f32; 3]) -> [i16; 3] {
-    let largest = wheel_commands
-        .iter()
-        .fold(0.0f32, |acc, command| acc.max(command.abs()));
+    let largest = wheel_commands.iter().fold(0.0f32, |acc, command| acc.max(command.abs()));
     let scale = (FULL_DUTY as f32 / largest).min(1.0);
     wheel_commands.map(|command| roundf(command * scale) as i16)
 }

@@ -74,10 +74,7 @@ impl Board {
 
         let status_led = Output::new(peripherals.GPIO16, Level::Low, output_cfg);
 
-        let boot_button = Input::new(
-            peripherals.GPIO0,
-            InputConfig::default().with_pull(Pull::Up),
-        );
+        let boot_button = Input::new(peripherals.GPIO0, InputConfig::default().with_pull(Pull::Up));
 
         let battery_level = peripherals.GPIO1;
 
@@ -111,10 +108,7 @@ impl Board {
             mosi: peripherals.GPIO42.degrade(),
         };
 
-        let i2c = I2cPins {
-            sda: peripherals.GPIO17.degrade(),
-            scl: peripherals.GPIO18.degrade(),
-        };
+        let i2c = I2cPins { sda: peripherals.GPIO17.degrade(), scl: peripherals.GPIO18.degrade() };
 
         let board_peripherals = BoardPeripherals {
             spi2: peripherals.SPI2,

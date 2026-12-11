@@ -14,12 +14,7 @@ mod tests {
     use embassy_time::Duration;
 
     fn assert_close(actual: f32, expected: f32) {
-        assert!(
-            (actual - expected).abs() < 1e-5,
-            "{} != {}",
-            actual,
-            expected
-        );
+        assert!((actual - expected).abs() < 1e-5, "{} != {}", actual, expected);
     }
 
     #[test]
@@ -44,16 +39,8 @@ mod tests {
     // Pose difference: x/y subtract plainly, theta takes the short way across ±pi (6 - 2pi, not 6)
     #[test]
     fn robot_pose_sub_takes_shortest_rotation() {
-        let a = RobotPose {
-            x: 1.0,
-            y: 2.0,
-            theta: 3.0,
-        };
-        let b = RobotPose {
-            x: 0.5,
-            y: 3.0,
-            theta: -3.0,
-        };
+        let a = RobotPose { x: 1.0, y: 2.0, theta: 3.0 };
+        let b = RobotPose { x: 0.5, y: 3.0, theta: -3.0 };
         let d = a - b;
         assert_close(d.x, 0.5);
         assert_close(d.y, -1.0);
@@ -90,10 +77,7 @@ mod tests {
 
     fn y_error_command(control: &mut ControlLoop, y: f32, dt: Duration) -> [i16; 3] {
         control.calculate_motor_commands(
-            RobotPose {
-                y,
-                ..Default::default()
-            },
+            RobotPose { y, ..Default::default() },
             RobotVel::default(),
             0.0,
             dt,
@@ -149,10 +133,7 @@ mod tests {
     // Inside DEADZONE_MM the error counts as zero and the integral is held, not grown
     #[test]
     fn motor_commands_ignore_tiny_errors() {
-        assert_eq!(
-            y_error_command(&mut unit_loop(), 0.5, Duration::from_secs(20)),
-            [0, 0, 0]
-        );
+        assert_eq!(y_error_command(&mut unit_loop(), 0.5, Duration::from_secs(20)), [0, 0, 0]);
         let mut control = unit_loop();
         y_error_command(&mut control, 10.0, Duration::from_secs(2));
         let cmd = y_error_command(&mut control, 0.5, Duration::from_secs(20));
@@ -162,10 +143,7 @@ mod tests {
     // D term damps: moving +y at 1000 mm/s with no error (KD = 0.1) pushes back like a -100 mm y error
     #[test]
     fn motor_commands_damp_velocity() {
-        let velocity = RobotVel {
-            vy: 1000.0,
-            ..Default::default()
-        };
+        let velocity = RobotVel { vy: 1000.0, ..Default::default() };
         let cmd = unit_loop().calculate_motor_commands(
             RobotPose::default(),
             velocity,

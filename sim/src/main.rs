@@ -42,16 +42,8 @@ struct SimConfig {
 impl Default for SimConfig {
     fn default() -> Self {
         Self {
-            start: RobotPose {
-                x: 0.0,
-                y: 0.0,
-                theta: 0.0,
-            },
-            target: RobotPose {
-                x: 500.0,
-                y: 300.0,
-                theta: core::f32::consts::FRAC_PI_2,
-            },
+            start: RobotPose { x: 0.0, y: 0.0, theta: 0.0 },
+            target: RobotPose { x: 500.0, y: 300.0, theta: core::f32::consts::FRAC_PI_2 },
             params: ControlParams::DEFAULT,
             max_speed: 1822.0,
             tau: 0.3,
@@ -72,13 +64,8 @@ fn simulate(cfg: &SimConfig) -> Vec<Sample> {
     let mut control = ControlLoop::default();
     control.params = cfg.params;
     // Theta is kept unwrapped so the recorded series has no jumps
-    let mut plant = Plant::new(
-        cfg.max_speed,
-        cfg.tau,
-        cfg.deadband,
-        cfg.params.wheel_distance,
-        cfg.start,
-    );
+    let mut plant =
+        Plant::new(cfg.max_speed, cfg.tau, cfg.deadband, cfg.params.wheel_distance, cfg.start);
     let period = CONTROL_PERIOD.as_micros() as f32 * 1e-6;
     // At least one tick, the metrics need a sample
     let ticks = ((cfg.duration / period).round() as u32).max(1);
@@ -146,11 +133,7 @@ fn metric_cells(unit: &str, m: &AxisMetrics) -> ([(String, Option<Grade>); 6], G
         None => ("never".to_string(), Some(Grade::Bad)),
     };
     let dash = || ("—".to_string(), None);
-    let rise = if m.overshoot_pct.is_some() {
-        seconds(m.rise_time, RISE_TIME_S)
-    } else {
-        dash()
-    };
+    let rise = if m.overshoot_pct.is_some() { seconds(m.rise_time, RISE_TIME_S) } else { dash() };
     let overshoot = match m.overshoot_pct {
         Some(o) => (format!("{o:.1} %"), Some(Grade::of(o, OVERSHOOT_PCT))),
         None => dash(),
@@ -164,10 +147,7 @@ fn metric_cells(unit: &str, m: &AxisMetrics) -> ([(String, Option<Grade>); 6], G
             format!("{:.2} {unit}", m.steady_state_error),
             Some(Grade::of(m.steady_state_error / m.band, STEADY_STATE_BANDS)),
         ),
-        (
-            m.sign_changes.to_string(),
-            Some(Grade::of(m.sign_changes as f32, SIGN_CHANGES)),
-        ),
+        (m.sign_changes.to_string(), Some(Grade::of(m.sign_changes as f32, SIGN_CHANGES))),
     ];
     (cells, verdict(m))
 }
@@ -192,10 +172,8 @@ fn axis_metrics(cfg: &SimConfig, samples: &[Sample]) -> [AxisMetrics; 3] {
 }
 
 fn saturation_pct(samples: &[Sample]) -> f32 {
-    let saturated = samples
-        .iter()
-        .filter(|s| s.commands.iter().any(|c| c.unsigned_abs() >= FULL_DUTY))
-        .count();
+    let saturated =
+        samples.iter().filter(|s| s.commands.iter().any(|c| c.unsigned_abs() >= FULL_DUTY)).count();
     100.0 * saturated as f32 / samples.len() as f32
 }
 

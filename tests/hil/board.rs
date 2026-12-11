@@ -34,16 +34,10 @@ mod tests {
         // Motor 0 at 100 % duty
         motors.drive([1000, 0, 0]);
         Timer::after_millis(1).await;
-        assert!(
-            motor0_in1_level_is_high(),
-            "PWM didn't drive IN1 high, test setup is wrong"
-        );
+        assert!(motor0_in1_level_is_high(), "PWM didn't drive IN1 high, test setup is wrong");
 
         Board::stop_motors_after_panic();
         Timer::after_millis(1).await;
-        assert!(
-            !motor0_in1_level_is_high(),
-            "IN1 still high after stop_motors_after_panic"
-        );
+        assert!(!motor0_in1_level_is_high(), "IN1 still high after stop_motors_after_panic");
     }
 }
