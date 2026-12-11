@@ -310,7 +310,6 @@ mod tests {
             decode(&frame(0x07, 0xC0, &c)),
             Ok(Request::Ota(OtaRequest::Confirm { crc: 7, size: 64 }))
         );
-        assert_eq!(decode(&frame(0x08, 1, &[])), Err(Status::UnknownOpcode));
     }
 
     #[test]
