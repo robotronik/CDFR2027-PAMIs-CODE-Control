@@ -60,6 +60,7 @@ impl SpiLink {
     // shortcut: reply is frozen once armed, so pose can be stale if the Brain is slow; re-arm on a timer if that matters
     async fn exchange(
         mut self, reply: &Frame, motion: &MotionCommandSender, last_valid_frame_at: Instant,
+        has_sent_stop: &mut bool,
     ) -> (Self, Frame) {
         self.tx.fill(reply);
         let transfer = match self.spi.transfer(FRAME_LEN, self.rx, FRAME_LEN, self.tx) {
@@ -67,7 +68,7 @@ impl SpiLink {
             Err((err, ..)) => panic!("BrainComm: cannot arm SPI transfer: {:?}", err),
         };
         self.handshake.set_high();
-        wait_for_brain(&transfer, motion, last_valid_frame_at).await;
+        wait_for_brain(&transfer, motion, last_valid_frame_at, has_sent_stop).await;
         let (spi, (rx, tx)) = transfer.wait();
         self.handshake.set_low();
 
@@ -80,13 +81,12 @@ impl SpiLink {
 // The slave driver has no async API, so poll instead of blocking Core 0
 async fn wait_for_brain(
     transfer: &SpiDmaTransfer<'static, Blocking, (DmaRxBuf, DmaTxBuf)>,
-    motion: &MotionCommandSender, last_valid_frame_at: Instant,
+    motion: &MotionCommandSender, last_valid_frame_at: Instant, has_sent_stop: &mut bool,
 ) {
-    let mut has_sent_stop = false;
     while !transfer.is_done() {
         let is_brain_silent = last_valid_frame_at.elapsed() > BRAIN_TIMEOUT;
-        if is_brain_silent && !has_sent_stop {
-            has_sent_stop = try_stop_motors(motion);
+        if is_brain_silent && !*has_sent_stop {
+            *has_sent_stop = try_stop_motors(motion);
         }
         Timer::after_micros(POLL_US).await;
     }
@@ -152,9 +152,12 @@ async fn run_brain_comm(
     // Cleared once a valid frame shows the Brain clocked a reply carrying it
     let mut has_restarted = Board::was_restarted_by_software();
     let mut last_valid_frame_at = Instant::now();
+    // Kept across exchanges: a stream of invalid frames must not re-send Stop, each one re-anchors the hold
+    let mut has_sent_stop = false;
     loop {
         let reply = build_reply(&mut links, &ota, status, seq, has_restarted);
-        let (next_link, request) = link.exchange(&reply, &links.motion, last_valid_frame_at).await;
+        let (next_link, request) =
+            link.exchange(&reply, &links.motion, last_valid_frame_at, &mut has_sent_stop).await;
         link = next_link;
         // That exchange delivered END's Ack: boot the new image
         if ota.is_reset_pending() {
@@ -166,6 +169,7 @@ async fn run_brain_comm(
         if is_frame_valid {
             has_restarted = false;
             last_valid_frame_at = Instant::now();
+            has_sent_stop = false;
         }
     }
 }
