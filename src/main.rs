@@ -16,7 +16,7 @@ use pami_control::board::Board;
 use pami_control::brain_comm::{BrainCommLinks, BrainCommTask, Ota, trial_boot};
 use pami_control::debug::{
     DEBUG_ENABLE_BATTERY, DEBUG_ENABLE_BRAIN_COMM, DEBUG_ENABLE_MOTOR_CONTROL, DEBUG_ENABLE_SERVOS,
-    IS_EVERYTHING_ENABLED,
+    DEBUG_MOTION_COMMANDS, DebugMotionCommandsTask, IS_EVERYTHING_ENABLED,
 };
 use pami_control::motor_control::{MotionCommandChannel, MotorControlTask, Otos, RobotPoseWatch};
 use pami_control::servo_control::{ServoCommandChannel, ServoControlTask};
@@ -83,6 +83,9 @@ async fn main(spawner: Spawner) -> ! {
                 });
             },
         );
+        if DEBUG_MOTION_COMMANDS {
+            DebugMotionCommandsTask::spawn(&spawner, MOTION_COMMANDS.sender());
+        }
     }
 
     LedTask::spawn(&spawner, board.status_led, LED_BLINK_MS);
