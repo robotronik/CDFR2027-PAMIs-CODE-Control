@@ -31,8 +31,8 @@ async fn run_debug_move_commands(sender: MotionCommandSender) {
 pub struct DebugMotionCommandsTask;
 
 impl DebugMotionCommandsTask {
-    pub fn spawn(spawner: &Spawner) {
-        let token = run_debug_move_commands()
+    pub fn spawn(spawner: &Spawner, sender: MotionCommandSender) {
+        let token = run_debug_move_commands(sender)
             .expect("Failed to create DebugMotionCommandsTask (token exhaustion)");
         spawner.spawn(token);
     }
