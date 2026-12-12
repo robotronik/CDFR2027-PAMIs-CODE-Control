@@ -17,6 +17,15 @@ const PRODUCT_ID: u8 = 0x5F;
 const REG_PRODUCT_ID: u8 = 0x00;
 const REG_IMU_CALIBRATION: u8 = 0x06;
 const REG_RESET: u8 = 0x07;
+
+const REG_SELF_TEST: u8 = 0x0F;
+const SELF_TEST_START: u8 = 1 << 0;
+const SELF_TEST_PASSED: u8 = 1 << 2;
+const SELF_TEST_FAILED: u8 = 1 << 3;
+// The firmware's IMU test takes ~25 ms
+const SELF_TEST_POLLS: u32 = 20;
+const SELF_TEST_POLL_MS: u64 = 5;
+
 // Position x, y, h then velocity x, y, h: six i16 LE
 const REG_POSITION: u8 = 0x20;
 
@@ -76,8 +85,6 @@ impl Otos {
         Self { i2c }
     }
 
-    // After a panic restart the OTOS kept tracking on its own, so its pose is kept as is.
-    // Mounting offset and scale registers keep their 0 defaults: sensor is centered, uncalibrated.
     pub async fn init(&mut self) {
         self.wait_until_detected().await;
         if Board::was_restarted_by_software() {
@@ -103,7 +110,25 @@ impl Otos {
         }
     }
 
+    async fn run_self_test(&mut self) -> Result<bool, Error> {
+        self.write_reg(REG_SELF_TEST, SELF_TEST_START).await?;
+        for _ in 0..SELF_TEST_POLLS {
+            Timer::after_millis(SELF_TEST_POLL_MS).await;
+            let test_state = self.read_reg(REG_SELF_TEST).await?;
+            if test_state & SELF_TEST_PASSED != 0 {
+                return Ok(true);
+            }
+            if test_state & SELF_TEST_FAILED != 0 {
+                return Ok(false);
+            }
+        }
+        Ok(false)
+    }
+
     async fn calibrate_and_reset(&mut self) -> Result<(), Error> {
+        if !self.run_self_test().await? {
+            warn!("OTOS: IMU self-test failed, heading may be wrong");
+        }
         self.write_reg(REG_IMU_CALIBRATION, IMU_CALIBRATION_SAMPLES).await?;
         let is_calibrated = self.wait_for_calibration().await?;
         if !is_calibrated {
@@ -141,12 +166,16 @@ impl Otos {
     }
 
     async fn read_reg(&mut self, reg: u8) -> Result<u8, Error> {
+        let register = [reg];
         let mut value = [0u8];
-        self.i2c.write_read_async(ADDRESS, &[reg], &mut value).await?;
+        let read = self.i2c.write_read_async(ADDRESS, &register, &mut value);
+        within_timeout(read).await?;
         Ok(value[0])
     }
 
     async fn write_reg(&mut self, reg: u8, value: u8) -> Result<(), Error> {
-        self.i2c.write_async(ADDRESS, &[reg, value]).await
+        let bytes = [reg, value];
+        let write = self.i2c.write_async(ADDRESS, &bytes);
+        within_timeout(write).await
     }
 }
