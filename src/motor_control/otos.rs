@@ -22,9 +22,12 @@ const REG_SELF_TEST: u8 = 0x0F;
 const SELF_TEST_START: u8 = 1 << 0;
 const SELF_TEST_PASSED: u8 = 1 << 2;
 const SELF_TEST_FAILED: u8 = 1 << 3;
-// The firmware's IMU test takes ~25 ms
 const SELF_TEST_POLLS: u32 = 20;
 const SELF_TEST_POLL_MS: u64 = 5;
+
+const REG_STATUS: u8 = 0x1F;
+const STATUS_ERROR_PAA: u8 = 1 << 6; // optical chip failure
+const STATUS_ERROR_LSM: u8 = 1 << 7; // IMU failure
 
 // Position x, y, h then velocity x, y, h: six i16 LE
 const REG_POSITION: u8 = 0x20;
@@ -125,6 +128,17 @@ impl Otos {
         Ok(false)
     }
 
+    async fn check_status_errors(&mut self) -> Result<(), Error> {
+        let status = self.read_reg(REG_STATUS).await?;
+        if status & STATUS_ERROR_LSM != 0 {
+            warn!("OTOS: IMU error detected, heading unreliable");
+        }
+        if status & STATUS_ERROR_PAA != 0 {
+            warn!("OTOS: optical chip error detected, position unreliable");
+        }
+        Ok(())
+    }
+
     #[allow(
         clippy::large_stack_frames,
         reason = "clippy sums every awaited future (~400 B each); the futures live in the task's static storage \
@@ -134,6 +148,7 @@ impl Otos {
         if !self.run_self_test().await? {
             warn!("OTOS: IMU self-test failed, heading may be wrong");
         }
+        self.check_status_errors().await?;
         self.write_reg(REG_IMU_CALIBRATION, IMU_CALIBRATION_SAMPLES).await?;
         let is_calibrated = self.wait_for_calibration().await?;
         if !is_calibrated {
