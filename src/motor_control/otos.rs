@@ -125,6 +125,11 @@ impl Otos {
         Ok(false)
     }
 
+    #[allow(
+        clippy::large_stack_frames,
+        reason = "clippy sums every awaited future (~400 B each); the futures live in the task's static storage \
+        and the compiled frame is under 256 B"
+    )]
     async fn calibrate_and_reset(&mut self) -> Result<(), Error> {
         if !self.run_self_test().await? {
             warn!("OTOS: IMU self-test failed, heading may be wrong");
