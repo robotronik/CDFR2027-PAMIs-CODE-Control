@@ -78,14 +78,26 @@ mod tests {
         assert_close(pose.theta, -PI / 2.0);
     }
 
-    // Needs the OTOS plugged in: after init, a robot at rest reads (0, 0, 0) within 5 mm and ~1°
+    // Needs the OTOS plugged in: probe-rs starts each test with a software reset, where init must keep the pose
     #[test]
     #[timeout(10)]
-    async fn otos_init_then_read_near_origin(board: Board) {
+    async fn otos_init_keeps_pose_after_software_restart(board: Board) {
+        assert!(Board::was_restarted_by_software());
         let mut otos = Otos::new(board.i2c, board.peripherals.i2c0);
         otos.init().await;
+        let set = RobotPose { x: 300.0, y: -200.0, theta: -0.5 };
+        otos.set_pose(&set).await.expect("OTOS write failed");
+        // The OTOS applies a host write on its next loop
+        embassy_time::Timer::after_millis(20).await;
+        otos.init().await;
         let (pose, _) = otos.read_pose_and_velocity().await.expect("OTOS read failed");
-        assert!(pose.x.abs() < 5.0 && pose.y.abs() < 5.0 && pose.theta.abs() < 0.02, "{:?}", pose);
+        assert!(
+            (pose.x - set.x).abs() < 5.0
+                && (pose.y - set.y).abs() < 5.0
+                && (pose.theta - set.theta).abs() < 0.02,
+            "{:?}",
+            pose
+        );
     }
 
     // Needs the OTOS plugged in: a written pose reads back, the robot at rest
