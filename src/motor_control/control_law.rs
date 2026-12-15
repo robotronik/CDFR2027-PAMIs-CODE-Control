@@ -24,15 +24,15 @@ pub struct ControlParams {
 }
 
 impl ControlParams {
-    // Gains tuned in sim/ against a guessed plant. TODO: calibrate on the robot, measure wheel_distance and max_wheel_speed
+    // Gains tuned on simulated robots with estimated motors. TODO: calibrate on the robot, measure max_wheel_speed
     pub const DEFAULT: Self = Self {
-        kp: 20.0,
-        ki: 30.0,
-        kd: 2.0,
-        integral_limit: 10.0,
-        wheel_distance: 80.0,
-        // JGA25-370 at 600 rpm on 58 mm wheels
-        max_wheel_speed: 1822.0,
+        kp: 22.0,
+        ki: 60.0,
+        kd: 3.5,
+        integral_limit: 2.5,
+        wheel_distance: 67.25,
+        // JGA25-370, 280 rpm at 6 V, on a 7.4 V battery and 60 mm wheels
+        max_wheel_speed: 1085.0,
     };
 }
 
@@ -124,8 +124,9 @@ fn limit_keeping_direction(wheel_commands: [f32; 3]) -> [i16; 3] {
     wheel_commands.map(|command| roundf(command * scale) as i16)
 }
 
-// DRV8871 sign-magnitude: (IN1, IN2) duty, PWM on IN1 forward, on IN2 backward
+// DRV8871 (IN1, IN2) duty: one input stays high, the PWM on the other alternates drive and brake.
+// Coasting between pulses instead would leave almost no torque at low duty.
 pub fn motor_duty(command: i16) -> (u16, u16) {
-    let duty = command.unsigned_abs().min(FULL_DUTY);
-    if command >= 0 { (duty, 0) } else { (0, duty) }
+    let brake_duty = FULL_DUTY - command.unsigned_abs().min(FULL_DUTY);
+    if command >= 0 { (FULL_DUTY, brake_duty) } else { (brake_duty, FULL_DUTY) }
 }

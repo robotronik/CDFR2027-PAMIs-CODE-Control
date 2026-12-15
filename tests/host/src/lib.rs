@@ -48,10 +48,11 @@ mod tests {
     }
 
     #[test]
-    fn motor_duty_drives_one_input_by_sign() {
-        assert_eq!(motor_duty(0), (0, 0));
-        assert_eq!(motor_duty(500), (500, 0));
-        assert_eq!(motor_duty(-500), (0, 500));
+    fn motor_duty_holds_one_input_high_by_sign() {
+        // Both high = brake
+        assert_eq!(motor_duty(0), (1000, 1000));
+        assert_eq!(motor_duty(300), (1000, 700));
+        assert_eq!(motor_duty(-300), (700, 1000));
     }
 
     // Out-of-range speeds clamp to full duty (1000), including i16::MIN without overflow
@@ -183,13 +184,13 @@ mod tests {
             outputs,
             [
                 [0, 0, 0],
-                [-264, -20, 412],
-                [-268, -20, 418],
-                [-272, -20, 424],
-                [784, -1000, 968],
-                [-1000, 941, 199],
-                [-10, -7, -9],
-                [-419, 969, 95],
+                [-503, -49, 750],
+                [-517, -51, 770],
+                [-530, -52, 791],
+                [710, -1000, 889],
+                [-1000, 927, 190],
+                [-25, -17, -23],
+                [-456, 1000, 64],
             ]
         );
     }
