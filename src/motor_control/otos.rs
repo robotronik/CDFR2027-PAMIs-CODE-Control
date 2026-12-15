@@ -24,10 +24,17 @@ const SELF_TEST_PASSED: u8 = 1 << 2;
 const SELF_TEST_FAILED: u8 = 1 << 3;
 const SELF_TEST_POLLS: u32 = 20;
 const SELF_TEST_POLL_MS: u64 = 5;
+// Same settling time as the OTOS firmware gives the gyro at power-on
+const GYRO_SETTLE_MS: u64 = 100;
 
 const REG_STATUS: u8 = 0x1F;
 const STATUS_ERROR_PAA: u8 = 1 << 6; // optical chip failure
 const STATUS_ERROR_LSM: u8 = 1 << 7; // IMU failure
+
+// Sensor pose on the robot: x, y, h, same units as the position
+const REG_OFFSET: u8 = 0x10;
+// Angle that makes the robot move where the wheels push it, fitted on a 5 cm square. TODO: confirm on longer moves
+const MOUNTING_OFFSET: RobotPose = RobotPose { x: 0.0, y: 0.0, theta: -4.0 * PI / 180.0 };
 
 // Position x, y, h then velocity x, y, h: six i16 LE
 const REG_POSITION: u8 = 0x20;
@@ -149,6 +156,9 @@ impl Otos {
             warn!("OTOS: IMU self-test failed, heading may be wrong");
         }
         self.check_status_errors().await?;
+        self.write_pose_registers(REG_OFFSET, &MOUNTING_OFFSET).await?;
+        // The self-test offsets the gyro: calibrating too soon stores a false rotation
+        Timer::after_millis(GYRO_SETTLE_MS).await;
         self.write_reg(REG_IMU_CALIBRATION, IMU_CALIBRATION_SAMPLES).await?;
         let is_calibrated = self.wait_for_calibration().await?;
         if !is_calibrated {
@@ -160,11 +170,12 @@ impl Otos {
     // Bounded: if the IMU stops answering, the firmware aborts with the counter stuck above 0
     async fn wait_for_calibration(&mut self) -> Result<bool, Error> {
         for _ in 0..CALIBRATION_POLLS {
+            // Wait first: the OTOS reads back 0 until its main loop has picked up the request
+            Timer::after_millis(CALIBRATION_POLL_MS).await;
             let samples_left = self.read_reg(REG_IMU_CALIBRATION).await?;
             if samples_left == 0 {
                 return Ok(true);
             }
-            Timer::after_millis(CALIBRATION_POLL_MS).await;
         }
         Ok(false)
     }
@@ -176,10 +187,14 @@ impl Otos {
         Ok(decode_pose_and_velocity(&raw))
     }
 
-    // The OTOS applies it only once all six position bytes are written, so one write carries them all
     pub async fn set_pose(&mut self, pose: &RobotPose) -> Result<(), Error> {
+        self.write_pose_registers(REG_POSITION, pose).await
+    }
+
+    // The OTOS applies it only once all six bytes are written, so one write carries them all
+    async fn write_pose_registers(&mut self, reg: u8, pose: &RobotPose) -> Result<(), Error> {
         let mut bytes = [0u8; 7];
-        bytes[0] = REG_POSITION;
+        bytes[0] = reg;
         bytes[1..].copy_from_slice(&encode_pose(pose));
         let write = self.i2c.write_async(ADDRESS, &bytes);
         within_timeout(write).await
