@@ -97,10 +97,20 @@ impl App {
                 false,
             );
         });
-        section(ui, "Plant", |ui| {
-            changed |= slider(ui, "Max speed", "mm/s", &mut c.max_speed, 100.0..=5000.0, false);
-            changed |= slider(ui, "Tau", "s", &mut c.tau, 0.01..=2.0, true);
-            changed |= slider(ui, "Deadband", "0..1", &mut c.deadband, 0.0..=0.5, false);
+        section(ui, "Robot", |ui| {
+            let r = &mut c.robot;
+            changed |= slider(ui, "Battery", "V", &mut r.battery_v, 6.0..=8.4, false);
+            changed |=
+                slider(ui, "Motor speed at 6 V", "rpm", &mut r.motor_rpm, 50.0..=1000.0, false);
+            changed |=
+                slider(ui, "Winding resistance", "Ω", &mut r.resistance_ohm, 1.0..=20.0, true);
+            changed |=
+                slider(ui, "Breakaway duty", "0..1", &mut r.breakaway_duty, 0.0..=0.5, false);
+            changed |= slider(ui, "Gear backlash", "mm", &mut r.backlash_mm, 0.0..=3.0, false);
+            changed |= slider(ui, "Mass", "kg", &mut r.mass_kg, 0.3..=5.0, false);
+            changed |= slider(ui, "Wheel grip", "µ", &mut r.grip, 0.1..=1.2, false);
+            changed |=
+                slider(ui, "Wheel distance", "mm", &mut r.wheel_distance_mm, 30.0..=150.0, false);
         });
         section(ui, "Run", |ui| {
             changed |= pose(ui, "Start", &mut c.start);
@@ -249,14 +259,14 @@ impl App {
                 .y_axis_label(label.to_string())
         };
         plot("xy", "error (mm)").show(ui, |plot| {
-            plot.line(Line::new("x", series(&|s| target.x - s.pose.x)));
-            plot.line(Line::new("y", series(&|s| target.y - s.pose.y)));
+            plot.line(Line::new("x", series(&|s| target.x - s.measured.x)));
+            plot.line(Line::new("y", series(&|s| target.y - s.measured.y)));
             plot.vline(cursor.clone());
         });
         plot("theta", "θ error (°)").show(ui, |plot| {
             plot.line(Line::new(
                 "θ",
-                series(&|s| wrap_angle(target.theta - s.pose.theta).to_degrees()),
+                series(&|s| wrap_angle(target.theta - s.measured.theta).to_degrees()),
             ));
             plot.vline(cursor.clone());
         });
@@ -317,8 +327,8 @@ fn section(ui: &mut Ui, title: &str, add_rows: impl FnOnce(&mut Ui)) {
     ui.add_space(6.0);
 }
 
-fn slider(
-    ui: &mut Ui, label: &str, unit: &str, value: &mut f32, range: RangeInclusive<f32>, log: bool,
+fn slider<Num: egui::emath::Numeric>(
+    ui: &mut Ui, label: &str, unit: &str, value: &mut Num, range: RangeInclusive<Num>, log: bool,
 ) -> bool {
     ui.horizontal(|ui| {
         ui.label(label);

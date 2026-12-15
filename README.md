@@ -66,12 +66,14 @@ A probe-rs reset looks like a panic restart to the firmware, which then keeps th
 
 ### Simulator
 
-Tune the control law on your PC: a window with sliders for the gains and the motor model, a replay of the robot
-moving to its target and graded performance metrics. It runs the real firmware control law against a motor model
-(see the [Simulator wiki page](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control/wiki/Simulator)).
+Tune the control law on your PC: a window with sliders for the gains and the robot, a replay of the robot
+moving to its target and graded performance metrics. It runs the real firmware control law against a model of the
+motors, wheels and OTOS (see the [Simulator wiki page](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control/wiki/Simulator)).
 ```bash
 cd sim && cargo run --release
+cargo run --release -- sweep     # rank gain sets on many slightly different robots, about 1 min on 24 threads
 ```
+The robot's values are in `Robot::default()` (`sim/src/plant.rs`): replace the estimates there once measured.
 
 ### Flashing to the ESP32-S3
 

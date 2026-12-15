@@ -3,14 +3,17 @@
 mod control_law;
 mod gui;
 mod metrics;
+mod otos;
 mod plant;
 #[allow(dead_code)]
 #[path = "../../src/motor_control/robot_state.rs"]
 mod robot_state;
+mod sweep;
 
 use control_law::{CONTROL_PERIOD, ControlLoop, ControlParams, FULL_DUTY};
 use metrics::AxisMetrics;
-use plant::Plant;
+use otos::Otos;
+use plant::{Plant, Robot, STEP_S};
 use robot_state::{RobotPose, RobotVel};
 
 // Colour thresholds, lower is better: (green up to, yellow up to), red above
@@ -22,6 +25,7 @@ const STEADY_STATE_BANDS: (f32, f32) = (1.0, 5.0);
 const SIGN_CHANGES: (f32, f32) = (2.0, 6.0);
 const SATURATION_PCT: (f32, f32) = (20.0, 50.0);
 
+// Recorded samples per control tick, so slow replays stay smooth
 const SUBSTEPS: u32 = 20;
 
 // Metrics table columns after the axis name
@@ -33,10 +37,10 @@ struct SimConfig {
     start: RobotPose,
     target: RobotPose,
     params: ControlParams,
-    max_speed: f32,
-    tau: f32,
-    deadband: f32,
+    robot: Robot,
     duration: f32,
+    // Same seed, same sensor noise
+    seed: u64,
 }
 
 impl Default for SimConfig {
@@ -45,10 +49,9 @@ impl Default for SimConfig {
             start: RobotPose { x: 0.0, y: 0.0, theta: 0.0 },
             target: RobotPose { x: 500.0, y: 300.0, theta: core::f32::consts::FRAC_PI_2 },
             params: ControlParams::DEFAULT,
-            max_speed: 1822.0,
-            tau: 0.3,
-            deadband: 0.08,
+            robot: Robot::default(),
             duration: 5.0,
+            seed: 1,
         }
     }
 }
@@ -56,6 +59,8 @@ impl Default for SimConfig {
 struct Sample {
     t: f32,
     pose: RobotPose,
+    // OTOS pose the control law steers on, theta unwrapped
+    measured: RobotPose,
     vel: RobotVel,
     commands: [i16; 3],
 }
@@ -63,28 +68,47 @@ struct Sample {
 fn simulate(cfg: &SimConfig) -> Vec<Sample> {
     let mut control = ControlLoop::default();
     control.params = cfg.params;
-    // Theta is kept unwrapped so the recorded series has no jumps
-    let mut plant =
-        Plant::new(cfg.max_speed, cfg.tau, cfg.deadband, cfg.params.wheel_distance, cfg.start);
-    let period = CONTROL_PERIOD.as_micros() as f32 * 1e-6;
+    let mut plant = Plant::new(cfg.robot, cfg.start);
+    let mut otos = Otos::new(cfg.start, cfg.seed);
+
+    let steps_in = |seconds: f64| (seconds / STEP_S).round() as usize;
+    let tick_steps = steps_in(CONTROL_PERIOD.as_micros() as f64 * 1e-6);
+    let otos_steps = steps_in(otos::LOOP_S);
+    let sample_steps = tick_steps / SUBSTEPS as usize;
+    let latency_steps = steps_in(cfg.robot.latency_ms * 1e-3).min(tick_steps - 1);
     // At least one tick, the metrics need a sample
-    let ticks = ((cfg.duration / period).round() as u32).max(1);
-    let dt = period / SUBSTEPS as f32;
-    // One sample per plant step, so slow replays stay smooth between control ticks
-    let mut samples = Vec::with_capacity((ticks * SUBSTEPS) as usize);
-    for tick in 0..ticks {
-        let (pose, vel) = (plant.pose, plant.velocity());
-        let commands =
-            control.calculate_motor_commands(cfg.target - pose, vel, pose.theta, CONTROL_PERIOD);
-        for sub in 0..SUBSTEPS {
+    let total_steps = steps_in(cfg.duration as f64).max(tick_steps);
+
+    let mut samples = Vec::with_capacity(total_steps / sample_steps + 1);
+    let mut next_commands = [0; 3];
+    let mut commands = [0; 3];
+    for step in 0..total_steps {
+        if step % otos_steps == 0 {
+            otos.update(&plant);
+        }
+        if step % tick_steps == 0 {
+            let (pose, vel) = otos.read();
+            next_commands = control.calculate_motor_commands(
+                cfg.target - pose,
+                vel,
+                pose.theta,
+                CONTROL_PERIOD,
+            );
+        }
+        if step % tick_steps == latency_steps {
+            commands = next_commands;
+        }
+        if step % sample_steps == 0 {
+            let measured = RobotPose { theta: otos.unwrapped_heading(), ..otos.read().0 };
             samples.push(Sample {
-                t: (tick * SUBSTEPS + sub) as f32 * dt,
-                pose: plant.pose,
+                t: (step as f64 * STEP_S) as f32,
+                pose: plant.pose(),
+                measured,
                 vel: plant.velocity(),
                 commands,
             });
-            plant.step(commands, dt);
         }
+        plant.step(commands.map(|command| command as f64 / FULL_DUTY as f64));
     }
     samples
 }
@@ -156,7 +180,8 @@ fn metric_cells(unit: &str, m: &AxisMetrics) -> ([(String, Option<Grade>); 6], G
 fn axis_metrics(cfg: &SimConfig, samples: &[Sample]) -> [AxisMetrics; 3] {
     let (s, t) = (cfg.start, cfg.target);
     let times: Vec<f32> = samples.iter().map(|s| s.t).collect();
-    let series = |f: fn(&RobotPose) -> f32| samples.iter().map(|s| f(&s.pose)).collect::<Vec<_>>();
+    let series =
+        |f: fn(&RobotPose) -> f32| samples.iter().map(|s| f(&s.measured)).collect::<Vec<_>>();
     let theta_target = s.theta + robot_state::wrap_angle(t.theta - s.theta);
     [
         metrics::analyze(&times, &series(|p| p.x), s.x, t.x, 2.0),
@@ -178,5 +203,9 @@ fn saturation_pct(samples: &[Sample]) -> f32 {
 }
 
 fn main() -> eframe::Result {
+    if std::env::args().nth(1).as_deref() == Some("sweep") {
+        sweep::run();
+        return Ok(());
+    }
     gui::run(SimConfig::default())
 }
