@@ -71,6 +71,8 @@ mod tests {
             kd: 0.1,
             integral_limit: 100.0,
             max_wheel_speed: 1000.0,
+            max_duty_rise: 1000.0,
+            braking: f32::INFINITY,
             ..ControlParams::DEFAULT
         };
         control
@@ -85,7 +87,7 @@ mod tests {
         )
     }
 
-    // Zero dt and velocity leave only P (KP = 1): wheels at 0/120/240° split a +y error 1 : -1/2 : -1/2
+    // Zero dt and velocity leave only P (KP = 1): wheels at -60/60/180° split a +y error 1/2 : 1/2 : -1
     #[test]
     fn motor_commands_project_error_on_wheels() {
         let cmd = |x, y, theta, heading| {
@@ -96,14 +98,14 @@ mod tests {
                 Duration::from_ticks(0),
             )
         };
-        assert_eq!(cmd(0.0, 100.0, 0.0, 0.0), [100, -50, -50]);
+        assert_eq!(cmd(0.0, 100.0, 0.0, 0.0), [50, 50, -100]);
         // Same move seen from a robot turned 90°: the error is now along -x in the world
-        assert_eq!(cmd(-100.0, 0.0, 0.0, PI / 2.0), [100, -50, -50]);
+        assert_eq!(cmd(-100.0, 0.0, 0.0, PI / 2.0), [50, 50, -100]);
         // Pure rotation drives all wheels the same way
         let [a, b, c] = cmd(0.0, 0.0, 1.0, 0.0);
         assert!(a == b && b == c && a != 0);
         // Saturation scales all wheels together, keeping the ratio
-        assert_eq!(cmd(0.0, 10000.0, 0.0, 0.0), [1000, -500, -500]);
+        assert_eq!(cmd(0.0, 10000.0, 0.0, 0.0), [500, 500, -1000]);
     }
 
     // Wheel speed maps to duty through max_wheel_speed: 100 mm/s out of 2000 is 5 % duty
@@ -112,14 +114,14 @@ mod tests {
         let mut control = unit_loop();
         control.params.max_wheel_speed = 2000.0;
         let cmd = y_error_command(&mut control, 100.0, Duration::from_ticks(0));
-        assert_eq!(cmd, [50, -25, -25]);
+        assert_eq!(cmd, [25, 25, -50]);
     }
 
     // I term is capped: a 10 mm y error for 20 s integrates to 200, clamped to 100, so P 10 + I 0.1 * 100 = 20
     #[test]
     fn motor_commands_clamp_integral() {
         let cmd = y_error_command(&mut unit_loop(), 10.0, Duration::from_secs(20));
-        assert_eq!(cmd, [20, -10, -10]);
+        assert_eq!(cmd, [10, 10, -20]);
     }
 
     // Outside INTEGRAL_ZONE_MM the integral is reset: a 100 mm error for 20 s gives P alone
@@ -128,7 +130,7 @@ mod tests {
         let mut control = unit_loop();
         y_error_command(&mut control, 10.0, Duration::from_secs(20));
         let cmd = y_error_command(&mut control, 100.0, Duration::from_secs(20));
-        assert_eq!(cmd, [100, -50, -50]);
+        assert_eq!(cmd, [50, 50, -100]);
     }
 
     // Inside DEADZONE_MM the error counts as zero and the integral is held, not grown
@@ -138,7 +140,30 @@ mod tests {
         let mut control = unit_loop();
         y_error_command(&mut control, 10.0, Duration::from_secs(2));
         let cmd = y_error_command(&mut control, 0.5, Duration::from_secs(20));
-        assert_eq!(cmd, [2, -1, -1]);
+        assert_eq!(cmd, [1, 1, -2]);
+    }
+
+    // From rest the strongest wheel climbs by max_duty_rise per call, keeping the ratio; easing off is immediate
+    #[test]
+    fn motor_commands_ramp_up_but_not_down() {
+        let mut control = unit_loop();
+        control.params.max_duty_rise = 20.0;
+        let mut cmd = |y| y_error_command(&mut control, y, Duration::from_ticks(0));
+        assert_eq!(cmd(500.0), [10, 10, -20]);
+        assert_eq!(cmd(500.0), [20, 20, -40]);
+        assert_eq!(cmd(10.0), [5, 5, -10]);
+        assert_eq!(cmd(500.0), [15, 15, -30]);
+    }
+
+    // Stopping from 400 mm at 50 mm/s^2 allows 200 mm/s, times 1 + KD = 220; at 10 mm KP alone is slower
+    #[test]
+    fn motor_commands_slow_down_to_stop_in_time() {
+        let mut control = unit_loop();
+        control.params.braking = 50.0;
+        let mut cmd = |y| y_error_command(&mut control, y, Duration::from_ticks(0));
+        assert_eq!(cmd(400.0), [110, 110, -220]);
+        assert_eq!(cmd(10.0), [5, 5, -10]);
+        assert_eq!(cmd(0.0), [0, 0, 0]);
     }
 
     // D term damps: moving +y at 1000 mm/s with no error (KD = 0.1) pushes back like a -100 mm y error
@@ -151,7 +176,7 @@ mod tests {
             0.0,
             Duration::from_ticks(0),
         );
-        assert_eq!(cmd, [-100, 50, 50]);
+        assert_eq!(cmd, [-50, -50, 100]);
     }
 
     // Real gains over a sequence that exercises the integral, deadzone, saturation and heading,
@@ -177,6 +202,8 @@ mod tests {
             step(49.0, 49.0, 0.2, -10.0, 20.0, -0.3, 3.0, 50),
         ];
         let mut control = ControlLoop::default();
+        control.params.max_duty_rise = 1000.0;
+        control.params.braking = f32::INFINITY;
         let outputs = steps.map(|(error, velocity, heading, dt)| {
             control.calculate_motor_commands(error, velocity, heading, dt)
         });
@@ -184,13 +211,13 @@ mod tests {
             outputs,
             [
                 [0, 0, 0],
-                [-503, -49, 750],
-                [-517, -51, 770],
-                [-530, -52, 791],
-                [710, -1000, 889],
-                [-1000, 927, 190],
-                [-25, -17, -23],
-                [-456, 1000, 64],
+                [186, -627, 646],
+                [191, -643, 663],
+                [196, -660, 681],
+                [1000, -344, -220],
+                [-788, -104, 1000],
+                [-10, -8, -7],
+                [-715, 346, 1000],
             ]
         );
     }

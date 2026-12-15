@@ -231,8 +231,8 @@ mod tests {
 
     // Wheel i pushes along (-sin, cos) of its angle, so these duties add up to +x
     #[test]
-    fn opposite_side_wheels_drive_forward() {
-        let plant = run(Robot::default(), [0.0, -0.5, 0.5]);
+    fn front_wheels_drive_forward() {
+        let plant = run(Robot::default(), [0.5, -0.5, 0.0]);
         assert!(plant.x > 0.1, "x {}", plant.x);
         assert!(plant.y.abs() < 1e-3 && plant.theta.abs() < 1e-3);
     }
