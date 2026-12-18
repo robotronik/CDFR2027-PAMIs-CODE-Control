@@ -9,8 +9,8 @@ use log::{debug, info, warn};
 // 2S LiPo: 3.5 V per cell under load, recover at 3.6 V so motor current sag doesn't flap the flag
 const LOW_MV: u32 = 7000;
 const RECOVERED_MV: u32 = 7200;
-// 30k/10k divider
-const DIVIDER: u32 = 4;
+// 20k/10k divider
+const DIVIDER: u32 = 3;
 const SAMPLES: u32 = 16;
 const PERIOD: Duration = Duration::from_secs(1);
 

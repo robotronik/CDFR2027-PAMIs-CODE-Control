@@ -33,8 +33,8 @@ const STATUS_ERROR_LSM: u8 = 1 << 7; // IMU failure
 
 // Sensor pose on the robot: x, y, h, same units as the position
 const REG_OFFSET: u8 = 0x10;
-// Angle that makes the robot move where the wheels push it, fitted on a 5 cm square. TODO: confirm on longer moves
-const MOUNTING_OFFSET: RobotPose = RobotPose { x: 0.0, y: 0.0, theta: -4.0 * PI / 180.0 };
+// Angle that makes the robot move where the wheels push it, fitted by eye on 15 cm out-and-back moves
+const MOUNTING_OFFSET: RobotPose = RobotPose { x: 0.0, y: 0.0, theta: 2.5 * PI / 180.0 };
 
 // Position x, y, h then velocity x, y, h: six i16 LE
 const REG_POSITION: u8 = 0x20;

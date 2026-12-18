@@ -47,7 +47,7 @@ pub struct Board {
     pub status_led: Output<'static>,
     // SW_BOOT1 on GPIO0, active low, internal pull-up
     pub boot_button: Input<'static>,
-    // ADC1_CH0, 30k/10k divider
+    // ADC1_CH0, 20k/10k divider
     pub battery_level: GPIO1<'static>,
     // IN1/IN2: IO4/IO5, IO6/IO7, IO8/IO9
     pub motors: [DcMotorPins; 3],
