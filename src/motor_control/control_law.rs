@@ -55,12 +55,12 @@ pub const WHEEL_ANGLES: [f32; 3] = [-PI / 3.0, PI / 3.0, PI];
 pub struct ControlLoop {
     pub params: ControlParams,
     error_integral: [f32; 3],
-    last_largest_duty: f32,
+    last_peak_duty: f32,
 }
 
 impl Default for ControlLoop {
     fn default() -> Self {
-        Self { params: ControlParams::DEFAULT, error_integral: [0.0; 3], last_largest_duty: 0.0 }
+        Self { params: ControlParams::DEFAULT, error_integral: [0.0; 3], last_peak_duty: 0.0 }
     }
 }
 
@@ -83,7 +83,7 @@ impl ControlLoop {
 
         let axis_command = self.axis_commands(position_error, velocity_error, dt_s);
         let wheel_commands = self.wheel_commands(axis_command, current_heading);
-        self.limit_keeping_direction(wheel_commands)
+        self.cap_duty_keeping_direction(wheel_commands)
     }
 
     fn axis_commands(
@@ -133,12 +133,12 @@ impl ControlLoop {
         })
     }
 
-    fn limit_keeping_direction(&mut self, wheel_commands: [f32; 3]) -> [i16; 3] {
-        let largest = wheel_commands.iter().fold(0.0f32, |acc, command| acc.max(command.abs()));
-        let max_duty = (self.last_largest_duty + self.params.max_duty_rise).min(FULL_DUTY as f32);
-        self.last_largest_duty = largest.min(max_duty);
-        let scale = (max_duty / largest).min(1.0);
-        wheel_commands.map(|command| roundf(command * scale) as i16)
+    fn cap_duty_keeping_direction(&mut self, wheel_duties: [f32; 3]) -> [i16; 3] {
+        let peak_command = wheel_duties.iter().fold(0.0f32, |acc, duty| acc.max(duty.abs()));
+        let duty_ceiling = (self.last_peak_duty + self.params.max_duty_rise).min(FULL_DUTY as f32);
+        self.last_peak_duty = peak_command.min(duty_ceiling);
+        let scale = (duty_ceiling / peak_command).min(1.0);
+        wheel_duties.map(|duty| roundf(duty * scale) as i16)
     }
 }
 
