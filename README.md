@@ -66,7 +66,7 @@ A probe-rs reset looks like a panic restart to the firmware, which then keeps th
 
 ### Simulator
 
-The control law can be tuned and watched on a PC with the
+The control law can be watched on a PC with the
 [simulator](https://github.com/robotronik/CDFR2027-PAMIs-SIM). It runs this repo's real `src/motor_control/control_law.rs`.
 
 ### Flashing to the ESP32-S3
