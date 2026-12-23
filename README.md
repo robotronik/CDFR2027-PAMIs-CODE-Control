@@ -66,9 +66,13 @@ A probe-rs reset looks like a panic restart to the firmware, which then keeps th
 
 ### Simulator
 
-Tune the control law on your PC: a window with sliders for the gains and the robot, a replay of the robot
-moving to its target and graded performance metrics. It runs the real firmware control law against a model of the
-motors, wheels and OTOS (see the [Simulator wiki page](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control/wiki/Simulator)).
+Runs the real firmware control law against a model of the motors, wheels and OTOS (see the
+[Simulator wiki page](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control/wiki/Simulator)). Two modes:
+- **Table and pathfinding**: the robot crosses the 2027 table with the BrainBoard's real pathfinding, shown on its grid.
+- **Single target**: sliders for the gains and the robot, a replay of the move and graded performance metrics.
+
+It compiles the pathfinding from [CDFR2027-PAMIs-CODE-Brain](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Brain):
+clone it next to this repo, or set `BRAIN_DIR` to its path. Needs a C++20 compiler.
 ```bash
 cd sim && cargo run --release
 cargo run --release -- sweep     # rank gain sets on many slightly different robots, about 1 min on 24 threads

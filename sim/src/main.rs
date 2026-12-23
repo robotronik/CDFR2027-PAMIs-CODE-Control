@@ -1,3 +1,4 @@
+mod brain;
 #[allow(dead_code)]
 #[path = "../../src/motor_control/control_law.rs"]
 mod control_law;
@@ -9,6 +10,7 @@ mod plant;
 #[path = "../../src/motor_control/robot_state.rs"]
 mod robot_state;
 mod sweep;
+mod table;
 
 use control_law::{CONTROL_PERIOD, ControlLoop, ControlParams, FULL_DUTY};
 use metrics::AxisMetrics;
@@ -28,6 +30,9 @@ const SATURATION_PCT: (f32, f32) = (20.0, 50.0);
 // Recorded samples per control tick, so slow replays stay smooth
 const SUBSTEPS: u32 = 20;
 
+// Enough to cross the table
+const TABLE_DURATION_S: f32 = 8.0;
+
 // Metrics table columns after the axis name
 const COLUMNS: [&str; 6] = ["step", "rise", "settle", "overshoot", "ss error", "osc"];
 const AXES: [(&str, &str); 3] = [("x", "mm"), ("y", "mm"), ("θ", "°")];
@@ -39,6 +44,8 @@ struct SimConfig {
     params: ControlParams,
     robot: Robot,
     duration: f32,
+    // Drive across the table with the Brain's pathfinding, instead of straight to the target
+    is_on_table: bool,
     // Same seed, same sensor noise
     seed: u64,
 }
@@ -51,8 +58,15 @@ impl Default for SimConfig {
             params: ControlParams::DEFAULT,
             robot: Robot::default(),
             duration: 5.0,
+            is_on_table: false,
             seed: 1,
         }
+    }
+}
+
+impl SimConfig {
+    fn table(start: RobotPose, target: RobotPose) -> Self {
+        Self { start, target, duration: TABLE_DURATION_S, is_on_table: true, ..Self::default() }
     }
 }
 
@@ -63,9 +77,22 @@ struct Sample {
     measured: RobotPose,
     vel: RobotVel,
     commands: [i16; 3],
+    // What the control law drives to: the path's first point when pathfinding
+    target: RobotPose,
 }
 
-fn simulate(cfg: &SimConfig) -> Vec<Sample> {
+struct Plan {
+    t: f32,
+    points: Vec<RobotPose>,
+}
+
+struct RunResult {
+    samples: Vec<Sample>,
+    // From the Brain, one per planning period. Empty without pathfinding
+    plans: Vec<Plan>,
+}
+
+fn simulate(cfg: &SimConfig) -> RunResult {
     let mut control = ControlLoop::default();
     control.params = cfg.params;
     let mut plant = Plant::new(cfg.robot, cfg.start);
@@ -76,24 +103,40 @@ fn simulate(cfg: &SimConfig) -> Vec<Sample> {
     let otos_steps = steps_in(otos::LOOP_S);
     let sample_steps = tick_steps / SUBSTEPS as usize;
     let latency_steps = steps_in(cfg.robot.latency_ms * 1e-3).min(tick_steps - 1);
+    let plan_steps = steps_in(brain::PLAN_PERIOD_S);
+    let plan_latency_steps = steps_in(brain::LATENCY_S);
     // At least one tick, the metrics need a sample
     let total_steps = steps_in(cfg.duration as f64).max(tick_steps);
 
     let mut samples = Vec::with_capacity(total_steps / sample_steps + 1);
     let mut next_commands = [0; 3];
     let mut commands = [0; 3];
+    let mut plans: Vec<Plan> = vec![];
+    // Holds still until the Brain's first target
+    let mut target = if cfg.is_on_table { cfg.start } else { cfg.target };
+    let mut planned_points = vec![];
     for step in 0..total_steps {
         if step % otos_steps == 0 {
             otos.update(&plant);
         }
+        if cfg.is_on_table && step % plan_steps == 0 {
+            planned_points = brain::plan_path(otos.read().0, cfg.target);
+        }
+        if cfg.is_on_table && step % plan_steps == plan_latency_steps {
+            let last_sent = plans.last().map(|plan| plan.points.first().copied());
+            let next = planned_points.first().copied();
+            // Like LogicTask, only a new target is sent. No path: stop where it is
+            if last_sent != Some(next) {
+                target = next.unwrap_or(otos.read().0);
+                control.reset();
+            }
+            let t = (step as f64 * STEP_S) as f32;
+            plans.push(Plan { t, points: std::mem::take(&mut planned_points) });
+        }
         if step % tick_steps == 0 {
             let (pose, vel) = otos.read();
-            next_commands = control.calculate_motor_commands(
-                cfg.target - pose,
-                vel,
-                pose.theta,
-                CONTROL_PERIOD,
-            );
+            next_commands =
+                control.calculate_motor_commands(target - pose, vel, pose.theta, CONTROL_PERIOD);
         }
         if step % tick_steps == latency_steps {
             commands = next_commands;
@@ -106,11 +149,12 @@ fn simulate(cfg: &SimConfig) -> Vec<Sample> {
                 measured,
                 vel: plant.velocity(),
                 commands,
+                target,
             });
         }
         plant.step(commands.map(|command| command as f64 / FULL_DUTY as f64));
     }
-    samples
+    RunResult { samples, plans }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -207,5 +251,5 @@ fn main() -> eframe::Result {
         sweep::run();
         return Ok(());
     }
-    gui::run(SimConfig::default())
+    gui::run()
 }

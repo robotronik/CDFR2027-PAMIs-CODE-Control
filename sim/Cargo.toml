@@ -11,3 +11,6 @@ libm         = "0.2"
 
 eframe = "0.37.0"
 egui_plot = "0.38.0"
+
+[build-dependencies]
+cc = "1"

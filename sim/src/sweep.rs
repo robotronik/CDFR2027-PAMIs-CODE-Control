@@ -100,8 +100,9 @@ struct MoveResult {
 // Judged on the OTOS pose: odometry drift isn't the control law's fault
 fn run_move(robot: Robot, params: ControlParams, target: RobotPose, seed: u64) -> MoveResult {
     let start = RobotPose::default();
-    let config = SimConfig { start, target, params, robot, duration: MOVE_DURATION_S, seed };
-    let samples = simulate(&config);
+    let duration = MOVE_DURATION_S;
+    let config = SimConfig { start, target, params, robot, duration, seed, is_on_table: false };
+    let samples = simulate(&config).samples;
     let distance = target.x.hypot(target.y);
 
     let mut result = MoveResult {

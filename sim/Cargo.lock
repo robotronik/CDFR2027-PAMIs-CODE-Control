@@ -2456,6 +2456,7 @@ dependencies = [
 name = "pami-sim"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "eframe",
  "egui_plot",
  "embassy-sync",
