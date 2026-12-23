@@ -1,6 +1,6 @@
 [target.xtensa-esp32s3-none-elf]
 runner = "espflash flash --monitor --chip esp32s3 --partition-table partitions.csv --erase-parts otadata"
-# Per target, not under [build], so the host simulator in sim/ doesn't inherit them
+# Per target, not under [build], so the host tests in tests/host don't inherit them
 rustflags = [
   "-C", "link-arg=-nostartfiles",
   # The ESP32-S3 runs code from RAM by design, so silence binutils' RWX segment warning
