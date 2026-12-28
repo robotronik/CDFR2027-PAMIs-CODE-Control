@@ -2,7 +2,7 @@ use super::ota::Ota;
 use super::protocol::{
     FRAME_LEN, Frame, Request, SEQ_AT, Status, decode, encode_ota_reply, encode_reply, reply_flags,
 };
-use crate::board::{Board, SpiPins};
+use crate::board::SpiPins;
 use crate::motor_control::{MotionCommand, MotionCommandSender, RobotPoseReceiver};
 use crate::servo_control::ServoCommandSender;
 use crate::utility::BatteryLowReceiver;
@@ -150,7 +150,7 @@ async fn run_brain_comm(
     let mut seq = 0;
     let mut status = Status::Ack;
     // Cleared once a valid frame shows the Brain clocked a reply carrying it
-    let mut has_restarted = Board::was_restarted_by_software();
+    let mut has_restarted = true;
     let mut last_valid_frame_at = Instant::now();
     // Kept across exchanges: a stream of invalid frames must not re-send Stop, each one re-anchors the hold
     let mut has_sent_stop = false;
